@@ -1,0 +1,598 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>设备管理 - WebBark</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        .device-card {
+            transition: all 0.2s ease;
+        }
+        .device-card:hover {
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+        }
+        @keyframes slideIn {
+            from {
+                opacity: 0;
+                transform: translateY(10px);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+        .slide-in {
+            animation: slideIn 0.3s ease-out;
+        }
+        @keyframes fadeIn {
+            from {
+                opacity: 0;
+            }
+            to {
+                opacity: 1;
+            }
+        }
+        @keyframes scaleIn {
+            from {
+                opacity: 0;
+                transform: scale(0.95);
+            }
+            to {
+                opacity: 1;
+                transform: scale(1);
+            }
+        }
+        .modal-backdrop {
+            animation: fadeIn 0.2s ease-out;
+        }
+        .modal-content {
+            animation: scaleIn 0.2s ease-out;
+        }
+    </style>
+</head>
+<body class="bg-gray-50 min-h-screen">
+    <!-- Header -->
+    <header class="bg-white shadow-sm border-b border-gray-200">
+        <div class="max-w-7xl mx-auto px-4 py-3">
+            <div class="flex items-center justify-between">
+                <div class="flex items-center space-x-2">
+                    <svg class="w-6 h-6 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 18h.01M8 21h8a2 2 0 002-2V5a2 2 0 00-2-2H8a2 2 0 00-2 2v14a2 2 0 002 2z"></path>
+                    </svg>
+                    <h1 class="text-xl font-bold text-gray-900">设备管理</h1>
+                    <div class="flex items-center ml-4 text-xs text-gray-600">
+                        <span>设备数: <b id="deviceCount" class="text-gray-900">-</b></span>
+                    </div>
+                </div>
+                <div class="flex items-center space-x-2">
+                    <a href="/" class="px-3 py-1.5 text-sm text-gray-700 hover:text-gray-900 border border-gray-300 rounded hover:bg-gray-50 transition-colors">
+                        返回通知
+                    </a>
+                    <button id="addDeviceBtn" class="px-3 py-1.5 text-sm bg-blue-600 text-white rounded hover:bg-blue-700 transition-colors">
+                        + 添加设备
+                    </button>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Content -->
+    <main class="max-w-7xl mx-auto px-4 py-4">
+        <!-- Loading Spinner -->
+        <div id="loadingSpinner" class="text-center py-12">
+            <svg class="animate-spin h-8 w-8 text-blue-600 mx-auto" fill="none" viewBox="0 0 24 24">
+                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+            </svg>
+            <p class="mt-2 text-sm text-gray-500">加载中...</p>
+        </div>
+
+        <!-- Empty State -->
+        <div id="emptyState" class="hidden text-center py-12">
+            <svg class="w-12 h-12 text-gray-300 mx-auto mb-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 18h.01M8 21h8a2 2 0 002-2V5a2 2 0 00-2-2H8a2 2 0 00-2 2v14a2 2 0 002 2z"></path>
+            </svg>
+            <p class="text-gray-500 mb-3">暂无设备配置</p>
+            <button onclick="document.getElementById('addDeviceBtn').click()" class="px-3 py-1.5 text-sm bg-blue-600 text-white rounded hover:bg-blue-700">
+                添加第一个设备
+            </button>
+        </div>
+
+        <!-- Devices List -->
+        <div id="devicesList" class="grid grid-cols-1 md:grid-cols-2 gap-2"></div>
+    </main>
+
+    <!-- Add/Edit Device Modal -->
+    <div id="deviceModal" class="hidden fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
+        <div class="bg-white rounded-lg shadow-xl max-w-xl w-full max-h-[90vh] overflow-y-auto">
+            <div class="p-4">
+                <div class="flex items-center justify-between mb-4">
+                    <h2 id="modalTitle" class="text-lg font-bold text-gray-900">添加设备</h2>
+                    <button onclick="closeModal()" class="text-gray-400 hover:text-gray-600">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
+                        </svg>
+                    </button>
+                </div>
+
+                <form id="deviceForm" class="space-y-3">
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-1">
+                            Device Key <span class="text-red-500">*</span>
+                        </label>
+                        <input type="text" id="deviceKey" name="device_key" required
+                            class="w-full px-2 py-1.5 text-sm border border-gray-300 rounded focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                            placeholder="例如: my_device_1">
+                        <p class="text-xs text-gray-500 mt-1">接收通知时使用的设备标识符（创建后不可修改）</p>
+                    </div>
+
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-1">
+                            设备别名 <span class="text-red-500">*</span>
+                        </label>
+                        <input type="text" id="deviceAlias" name="device_alias" required
+                            class="w-full px-2 py-1.5 text-sm border border-gray-300 rounded focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                            placeholder="例如: 我的 iPhone">
+                        <p class="text-xs text-gray-500 mt-1">便于识别的设备名称</p>
+                    </div>
+
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-1">
+                            Device Token
+                        </label>
+                        <input type="text" id="deviceToken" name="device_token"
+                            class="w-full px-2 py-1.5 text-sm border border-gray-300 rounded focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                            placeholder="例如: aBcDeFgHiJkLmNoPqRsTuVwXyZ">
+                        <p class="text-xs text-gray-500 mt-1">转发到 iOS Bark 时使用的真实设备令牌</p>
+                    </div>
+
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-1">
+                            Bark Server URL
+                        </label>
+                        <input type="url" id="barkServerUrl" name="bark_server_url"
+                            class="w-full px-2 py-1.5 text-sm border border-gray-300 rounded focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                            placeholder="https://api.day.app">
+                        <p class="text-xs text-gray-500 mt-1">Bark 服务器地址，默认为官方服务器</p>
+                    </div>
+
+                    <div class="flex items-center">
+                        <input type="checkbox" id="enableForward" name="enable_forward"
+                            class="w-4 h-4 text-blue-600 border-gray-300 rounded focus:ring-blue-500">
+                        <label for="enableForward" class="ml-2 text-sm font-medium text-gray-700">
+                            启用转发到 iOS Bark
+                        </label>
+                    </div>
+                    <p class="text-xs text-gray-500 ml-6">开启后，接收到的通知将自动转发到真实的 iOS Bark 应用</p>
+
+                    <div class="flex justify-end space-x-2 pt-3">
+                        <button type="button" onclick="closeModal()"
+                            class="px-3 py-1.5 text-sm border border-gray-300 text-gray-700 rounded hover:bg-gray-50 transition-colors">
+                            取消
+                        </button>
+                        <button type="submit"
+                            class="px-3 py-1.5 text-sm bg-blue-600 text-white rounded hover:bg-blue-700 transition-colors">
+                            保存
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Custom Confirm Dialog -->
+    <div id="confirmDialog" class="hidden fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4 modal-backdrop">
+        <div class="bg-white rounded-lg shadow-xl max-w-md w-full modal-content">
+            <div class="p-5">
+                <div class="flex items-start mb-4">
+                    <div id="confirmIcon" class="flex-shrink-0 w-10 h-10 rounded-full flex items-center justify-center mr-3">
+                        <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"></path>
+                        </svg>
+                    </div>
+                    <div class="flex-1">
+                        <h3 id="confirmTitle" class="text-lg font-semibold text-gray-900 mb-2"></h3>
+                        <p id="confirmMessage" class="text-sm text-gray-600 whitespace-pre-line"></p>
+                    </div>
+                </div>
+                <div class="flex justify-end space-x-2">
+                    <button id="confirmCancel" class="px-4 py-2 text-sm border border-gray-300 text-gray-700 rounded hover:bg-gray-50 transition-colors">
+                        取消
+                    </button>
+                    <button id="confirmOk" class="px-4 py-2 text-sm bg-red-600 text-white rounded hover:bg-red-700 transition-colors">
+                        确定
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Custom Alert Dialog -->
+    <div id="alertDialog" class="hidden fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4 modal-backdrop">
+        <div class="bg-white rounded-lg shadow-xl max-w-md w-full modal-content">
+            <div class="p-5">
+                <div class="flex items-start mb-4">
+                    <div id="alertIcon" class="flex-shrink-0 w-10 h-10 rounded-full flex items-center justify-center mr-3">
+                        <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path>
+                        </svg>
+                    </div>
+                    <div class="flex-1">
+                        <h3 id="alertTitle" class="text-lg font-semibold text-gray-900 mb-2"></h3>
+                        <p id="alertMessage" class="text-sm text-gray-600"></p>
+                    </div>
+                </div>
+                <div class="flex justify-end">
+                    <button id="alertOk" class="px-4 py-2 text-sm bg-blue-600 text-white rounded hover:bg-blue-700 transition-colors">
+                        确定
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const API_BASE = '';
+        let devices = [];
+        let editingDevice = null;
+
+        // Custom confirm dialog
+        function showConfirm(title, message, type = 'warning') {
+            return new Promise((resolve) => {
+                const dialog = document.getElementById('confirmDialog');
+                const icon = document.getElementById('confirmIcon');
+                const titleEl = document.getElementById('confirmTitle');
+                const messageEl = document.getElementById('confirmMessage');
+                const okBtn = document.getElementById('confirmOk');
+                const cancelBtn = document.getElementById('confirmCancel');
+
+                titleEl.textContent = title;
+                messageEl.textContent = message;
+
+                if (type === 'danger') {
+                    icon.className = 'flex-shrink-0 w-10 h-10 rounded-full flex items-center justify-center mr-3 bg-red-100 text-red-600';
+                } else {
+                    icon.className = 'flex-shrink-0 w-10 h-10 rounded-full flex items-center justify-center mr-3 bg-yellow-100 text-yellow-600';
+                }
+
+                dialog.classList.remove('hidden');
+
+                const handleOk = () => {
+                    dialog.classList.add('hidden');
+                    okBtn.removeEventListener('click', handleOk);
+                    cancelBtn.removeEventListener('click', handleCancel);
+                    resolve(true);
+                };
+
+                const handleCancel = () => {
+                    dialog.classList.add('hidden');
+                    okBtn.removeEventListener('click', handleOk);
+                    cancelBtn.removeEventListener('click', handleCancel);
+                    resolve(false);
+                };
+
+                okBtn.addEventListener('click', handleOk);
+                cancelBtn.addEventListener('click', handleCancel);
+
+                dialog.addEventListener('click', (e) => {
+                    if (e.target === dialog) handleCancel();
+                });
+
+                const handleEscape = (e) => {
+                    if (e.key === 'Escape') {
+                        handleCancel();
+                        document.removeEventListener('keydown', handleEscape);
+                    }
+                };
+                document.addEventListener('keydown', handleEscape);
+            });
+        }
+
+        // Custom alert dialog
+        function showAlert(title, message, type = 'info') {
+            return new Promise((resolve) => {
+                const dialog = document.getElementById('alertDialog');
+                const icon = document.getElementById('alertIcon');
+                const titleEl = document.getElementById('alertTitle');
+                const messageEl = document.getElementById('alertMessage');
+                const okBtn = document.getElementById('alertOk');
+
+                titleEl.textContent = title;
+                messageEl.textContent = message;
+
+                if (type === 'success') {
+                    icon.className = 'flex-shrink-0 w-10 h-10 rounded-full flex items-center justify-center mr-3 bg-green-100 text-green-600';
+                    icon.innerHTML = `<svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path>
+                    </svg>`;
+                } else if (type === 'error') {
+                    icon.className = 'flex-shrink-0 w-10 h-10 rounded-full flex items-center justify-center mr-3 bg-red-100 text-red-600';
+                    icon.innerHTML = `<svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
+                    </svg>`;
+                } else {
+                    icon.className = 'flex-shrink-0 w-10 h-10 rounded-full flex items-center justify-center mr-3 bg-blue-100 text-blue-600';
+                    icon.innerHTML = `<svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path>
+                    </svg>`;
+                }
+
+                dialog.classList.remove('hidden');
+
+                const handleOk = () => {
+                    dialog.classList.add('hidden');
+                    okBtn.removeEventListener('click', handleOk);
+                    resolve();
+                };
+
+                okBtn.addEventListener('click', handleOk);
+
+                const handleEscape = (e) => {
+                    if (e.key === 'Escape') {
+                        handleOk();
+                        document.removeEventListener('keydown', handleEscape);
+                    }
+                };
+                document.addEventListener('keydown', handleEscape);
+            });
+        }
+
+        // Format relative time
+        function formatRelativeTime(dateString) {
+            const now = new Date();
+            const past = new Date(dateString);
+            const diffMs = now - past;
+            const diffSecs = Math.floor(diffMs / 1000);
+            const diffMins = Math.floor(diffSecs / 60);
+            const diffHours = Math.floor(diffMins / 60);
+            const diffDays = Math.floor(diffHours / 24);
+
+            if (diffSecs < 60) {
+                return '刚刚';
+            } else if (diffMins < 60) {
+                return `${diffMins}分钟前`;
+            } else if (diffHours < 24) {
+                return `${diffHours}小时前`;
+            } else if (diffDays < 7) {
+                return `${diffDays}天前`;
+            } else {
+                return past.toLocaleString('zh-CN', {
+                    month: '2-digit',
+                    day: '2-digit'
+                });
+            }
+        }
+
+        // Load devices
+        async function loadDevices() {
+            try {
+                document.getElementById('loadingSpinner').classList.remove('hidden');
+                document.getElementById('devicesList').innerHTML = '';
+                document.getElementById('emptyState').classList.add('hidden');
+
+                const response = await fetch(`${API_BASE}/api/devices`);
+                devices = await response.json();
+
+                document.getElementById('loadingSpinner').classList.add('hidden');
+                document.getElementById('deviceCount').textContent = devices.length;
+
+                if (devices.length === 0) {
+                    document.getElementById('emptyState').classList.remove('hidden');
+                    return;
+                }
+
+                displayDevices(devices);
+            } catch (error) {
+                console.error('Error loading devices:', error);
+                document.getElementById('loadingSpinner').classList.add('hidden');
+                await showAlert('加载失败', '加载设备列表失败: ' + error.message, 'error');
+            }
+        }
+
+        // Display devices
+        function displayDevices(devices) {
+            const container = document.getElementById('devicesList');
+            container.innerHTML = '';
+
+            devices.forEach((device, index) => {
+                const card = createDeviceCard(device);
+                card.style.animationDelay = `${index * 0.03}s`;
+                container.appendChild(card);
+            });
+        }
+
+        // Create device card
+        function createDeviceCard(device) {
+            const card = document.createElement('div');
+            card.className = 'device-card bg-white rounded border border-gray-200 p-3 slide-in';
+
+            const createdTime = formatRelativeTime(device.created_at);
+            const updatedTime = formatRelativeTime(device.updated_at);
+
+            card.innerHTML = `
+                <div class="flex items-start justify-between mb-2">
+                    <div class="flex-1 min-w-0">
+                        <h3 class="text-sm font-semibold text-gray-900 truncate">${escapeHtml(device.device_alias)}</h3>
+                        <p class="text-xs text-gray-600 font-mono truncate">${escapeHtml(device.device_key)}</p>
+                    </div>
+                    ${device.enable_forward ?
+                        '<span class="px-2 py-0.5 bg-green-100 text-green-700 text-xs font-medium rounded ml-2 flex-shrink-0">✓ 转发</span>' :
+                        '<span class="px-2 py-0.5 bg-gray-100 text-gray-600 text-xs font-medium rounded ml-2 flex-shrink-0">未转发</span>'
+                    }
+                </div>
+
+                ${device.device_token || device.bark_server_url ? `
+                    <div class="space-y-1 mb-2 text-xs">
+                        ${device.device_token ? `
+                            <div class="flex items-start gap-2">
+                                <span class="text-gray-500 flex-shrink-0">Token:</span>
+                                <span class="font-mono text-gray-700 break-all">${escapeHtml(device.device_token)}</span>
+                            </div>
+                        ` : ''}
+                        ${device.bark_server_url ? `
+                            <div class="flex items-start gap-2">
+                                <span class="text-gray-500 flex-shrink-0">Server:</span>
+                                <span class="text-gray-700 break-all">${escapeHtml(device.bark_server_url)}</span>
+                            </div>
+                        ` : ''}
+                    </div>
+                ` : ''}
+
+                <div class="flex items-center justify-between text-xs text-gray-500 mb-2">
+                    <span>创建: ${createdTime}</span>
+                    <span>更新: ${updatedTime}</span>
+                </div>
+
+                <div class="flex justify-end space-x-2">
+                    <button onclick="editDevice('${escapeHtml(device.device_key)}')"
+                        class="px-2 py-1 text-xs bg-blue-50 text-blue-700 rounded hover:bg-blue-100 transition-colors">
+                        编辑
+                    </button>
+                    <button onclick="deleteDevice('${escapeHtml(device.device_key)}', '${escapeHtml(device.device_alias)}')"
+                        class="px-2 py-1 text-xs bg-red-50 text-red-700 rounded hover:bg-red-100 transition-colors">
+                        删除
+                    </button>
+                </div>
+            `;
+
+            return card;
+        }
+
+        // Open modal for adding device
+        document.getElementById('addDeviceBtn').addEventListener('click', () => {
+            editingDevice = null;
+            document.getElementById('modalTitle').textContent = '添加设备';
+            document.getElementById('deviceForm').reset();
+            document.getElementById('deviceKey').disabled = false;
+            document.getElementById('deviceModal').classList.remove('hidden');
+        });
+
+        // Edit device
+        function editDevice(deviceKey) {
+            const device = devices.find(d => d.device_key === deviceKey);
+            if (!device) return;
+
+            editingDevice = device;
+            document.getElementById('modalTitle').textContent = '编辑设备';
+            document.getElementById('deviceKey').value = device.device_key;
+            document.getElementById('deviceKey').disabled = true;
+            document.getElementById('deviceAlias').value = device.device_alias;
+            document.getElementById('deviceToken').value = device.device_token || '';
+            document.getElementById('barkServerUrl').value = device.bark_server_url || '';
+            document.getElementById('enableForward').checked = device.enable_forward;
+            document.getElementById('deviceModal').classList.remove('hidden');
+        }
+
+        // Close modal
+        function closeModal() {
+            document.getElementById('deviceModal').classList.add('hidden');
+            editingDevice = null;
+        }
+
+        // Delete device
+        async function deleteDevice(deviceKey, deviceAlias) {
+            const confirmed = await showConfirm(
+                '删除设备',
+                `确定要删除设备 "${deviceAlias}" 吗？\n\n注意：删除设备不会删除该设备的通知记录。`,
+                'danger'
+            );
+            if (!confirmed) return;
+
+            try {
+                const response = await fetch(`${API_BASE}/api/devices/${encodeURIComponent(deviceKey)}`, {
+                    method: 'DELETE'
+                });
+
+                if (!response.ok) {
+                    throw new Error('删除失败');
+                }
+
+                await showAlert('删除成功', '设备已删除', 'success');
+                loadDevices();
+            } catch (error) {
+                console.error('Error deleting device:', error);
+                await showAlert('删除失败', '删除设备失败: ' + error.message, 'error');
+            }
+        }
+
+        // Handle form submission
+        document.getElementById('deviceForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+
+            const formData = {
+                device_key: document.getElementById('deviceKey').value.trim(),
+                device_alias: document.getElementById('deviceAlias').value.trim(),
+                device_token: document.getElementById('deviceToken').value.trim(),
+                bark_server_url: document.getElementById('barkServerUrl').value.trim(),
+                enable_forward: document.getElementById('enableForward').checked
+            };
+
+            try {
+                let response;
+                if (editingDevice) {
+                    // Update existing device
+                    response = await fetch(`${API_BASE}/api/devices/${encodeURIComponent(editingDevice.device_key)}`, {
+                        method: 'PUT',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(formData)
+                    });
+                } else {
+                    // Create new device
+                    response = await fetch(`${API_BASE}/api/devices`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(formData)
+                    });
+                }
+
+                if (!response.ok) {
+                    const errorText = await response.text();
+                    throw new Error(errorText || '保存失败');
+                }
+
+                await showAlert(
+                    editingDevice ? '更新成功' : '添加成功',
+                    editingDevice ? '设备已更新' : '设备已添加',
+                    'success'
+                );
+                closeModal();
+                loadDevices();
+            } catch (error) {
+                console.error('Error saving device:', error);
+                await showAlert('保存失败', '保存设备失败: ' + error.message, 'error');
+            }
+        });
+
+        // Escape HTML
+        function escapeHtml(text) {
+            if (!text) return '';
+            const div = document.createElement('div');
+            div.textContent = text;
+            return div.innerHTML;
+        }
+
+        // Close modal on escape key
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') {
+                closeModal();
+            }
+        });
+
+        // Close modal on backdrop click
+        document.getElementById('deviceModal').addEventListener('click', (e) => {
+            if (e.target.id === 'deviceModal') {
+                closeModal();
+            }
+        });
+
+        // Update relative times every minute
+        setInterval(() => {
+            displayDevices(devices);
+        }, 60000);
+
+        // Initial load
+        loadDevices();
+    </script>
+</body>
+</html>
