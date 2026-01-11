@@ -69,8 +69,14 @@
                     <a href="/" class="px-3 py-1.5 text-sm text-gray-700 hover:text-gray-900 border border-gray-300 rounded hover:bg-gray-50 transition-colors">
                         返回通知
                     </a>
+                    <a href="/settings.html" class="px-3 py-1.5 text-sm text-gray-700 hover:text-gray-900 border border-gray-300 rounded hover:bg-gray-50 transition-colors">
+                        设置
+                    </a>
                     <button id="addDeviceBtn" class="px-3 py-1.5 text-sm bg-blue-600 text-white rounded hover:bg-blue-700 transition-colors">
                         + 添加设备
+                    </button>
+                    <button id="logoutBtn" class="px-3 py-1.5 text-sm text-gray-700 hover:text-gray-900 border border-gray-300 rounded hover:bg-gray-50 transition-colors">
+                        退出
                     </button>
                 </div>
             </div>
@@ -237,6 +243,40 @@
         let devices = [];
         let editingDevice = null;
 
+        // Auth helpers
+        function getAuthHeaders() {
+            const token = localStorage.getItem('webbark_token');
+            return {
+                'Authorization': `Bearer ${token}`,
+                'Content-Type': 'application/json'
+            };
+        }
+
+        function checkAuth() {
+            const token = localStorage.getItem('webbark_token');
+            if (!token) {
+                window.location.href = '/login.html';
+                return false;
+            }
+            return true;
+        }
+
+        function handleAuthError(response) {
+            if (response.status === 401) {
+                localStorage.removeItem('webbark_token');
+                localStorage.removeItem('webbark_username');
+                window.location.href = '/login.html';
+                return true;
+            }
+            return false;
+        }
+
+        function logout() {
+            localStorage.removeItem('webbark_token');
+            localStorage.removeItem('webbark_username');
+            window.location.href = '/login.html';
+        }
+
         // Custom confirm dialog
         function showConfirm(title, message, type = 'warning') {
             return new Promise((resolve) => {
@@ -366,12 +406,23 @@
 
         // Load devices
         async function loadDevices() {
+            if (!checkAuth()) return;
+
             try {
                 document.getElementById('loadingSpinner').classList.remove('hidden');
                 document.getElementById('devicesList').innerHTML = '';
                 document.getElementById('emptyState').classList.add('hidden');
 
-                const response = await fetch(`${API_BASE}/api/devices`);
+                const response = await fetch(`${API_BASE}/api/devices`, {
+                    headers: getAuthHeaders()
+                });
+
+                if (handleAuthError(response)) return;
+
+                if (!response.ok) {
+                    throw new Error('Failed to load devices');
+                }
+
                 devices = await response.json();
 
                 document.getElementById('loadingSpinner').classList.add('hidden');
@@ -501,8 +552,11 @@
 
             try {
                 const response = await fetch(`${API_BASE}/api/devices/${encodeURIComponent(deviceKey)}`, {
-                    method: 'DELETE'
+                    method: 'DELETE',
+                    headers: getAuthHeaders()
                 });
+
+                if (handleAuthError(response)) return;
 
                 if (!response.ok) {
                     throw new Error('删除失败');
@@ -534,17 +588,19 @@
                     // Update existing device
                     response = await fetch(`${API_BASE}/api/devices/${encodeURIComponent(editingDevice.device_key)}`, {
                         method: 'PUT',
-                        headers: { 'Content-Type': 'application/json' },
+                        headers: getAuthHeaders(),
                         body: JSON.stringify(formData)
                     });
                 } else {
                     // Create new device
                     response = await fetch(`${API_BASE}/api/devices`, {
                         method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
+                        headers: getAuthHeaders(),
                         body: JSON.stringify(formData)
                     });
                 }
+
+                if (handleAuthError(response)) return;
 
                 if (!response.ok) {
                     const errorText = await response.text();
@@ -586,13 +642,18 @@
             }
         });
 
+        // Logout button
+        document.getElementById('logoutBtn').addEventListener('click', logout);
+
         // Update relative times every minute
         setInterval(() => {
             displayDevices(devices);
         }, 60000);
 
-        // Initial load
-        loadDevices();
+        // Check auth and initial load
+        if (checkAuth()) {
+            loadDevices();
+        }
     </script>
 </body>
 </html>

@@ -80,8 +80,14 @@
                     <a href="/devices.html" class="px-3 py-1.5 text-sm text-gray-700 hover:text-gray-900 border border-gray-300 rounded hover:bg-gray-50 transition-colors">
                         设备管理
                     </a>
+                    <a href="/settings.html" class="px-3 py-1.5 text-sm text-gray-700 hover:text-gray-900 border border-gray-300 rounded hover:bg-gray-50 transition-colors">
+                        设置
+                    </a>
                     <button id="refreshBtn" class="px-3 py-1.5 text-sm bg-blue-600 text-white rounded hover:bg-blue-700 transition-colors">
                         刷新
+                    </button>
+                    <button id="logoutBtn" class="px-3 py-1.5 text-sm text-gray-700 hover:text-gray-900 border border-gray-300 rounded hover:bg-gray-50 transition-colors">
+                        退出
                     </button>
                 </div>
             </div>
@@ -184,6 +190,40 @@
         const API_BASE = '';
         let allNotifications = [];
         let allDevices = new Set();
+
+        // Auth helpers
+        function getAuthHeaders() {
+            const token = localStorage.getItem('webbark_token');
+            return {
+                'Authorization': `Bearer ${token}`,
+                'Content-Type': 'application/json'
+            };
+        }
+
+        function checkAuth() {
+            const token = localStorage.getItem('webbark_token');
+            if (!token) {
+                window.location.href = '/login.html';
+                return false;
+            }
+            return true;
+        }
+
+        function handleAuthError(response) {
+            if (response.status === 401) {
+                localStorage.removeItem('webbark_token');
+                localStorage.removeItem('webbark_username');
+                window.location.href = '/login.html';
+                return true;
+            }
+            return false;
+        }
+
+        function logout() {
+            localStorage.removeItem('webbark_token');
+            localStorage.removeItem('webbark_username');
+            window.location.href = '/login.html';
+        }
 
         // Custom confirm dialog
         function showConfirm(title, message, type = 'warning') {
@@ -327,6 +367,8 @@
 
         // Load notifications
         async function loadNotifications() {
+            if (!checkAuth()) return;
+
             const deviceKey = document.getElementById('deviceFilter').value;
             const limit = document.getElementById('limitFilter').value;
 
@@ -336,7 +378,16 @@
                 document.getElementById('emptyState').classList.add('hidden');
 
                 const url = `${API_BASE}/api/notifications?limit=${limit}${deviceKey ? '&device_key=' + deviceKey : ''}`;
-                const response = await fetch(url);
+                const response = await fetch(url, {
+                    headers: getAuthHeaders()
+                });
+
+                if (handleAuthError(response)) return;
+
+                if (!response.ok) {
+                    throw new Error('Failed to load notifications');
+                }
+
                 allNotifications = await response.json();
 
                 document.getElementById('loadingSpinner').classList.add('hidden');
@@ -361,8 +412,17 @@
 
         // Load stats
         async function loadStats() {
+            if (!checkAuth()) return;
+
             try {
-                const response = await fetch(`${API_BASE}/api/stats`);
+                const response = await fetch(`${API_BASE}/api/stats`, {
+                    headers: getAuthHeaders()
+                });
+
+                if (handleAuthError(response)) return;
+
+                if (!response.ok) return;
+
                 const stats = await response.json();
 
                 document.getElementById('totalCount').textContent = stats.total || 0;
@@ -379,8 +439,11 @@
 
             try {
                 const response = await fetch(`${API_BASE}/api/notifications/${id}`, {
-                    method: 'DELETE'
+                    method: 'DELETE',
+                    headers: getAuthHeaders()
                 });
+
+                if (handleAuthError(response)) return;
 
                 if (!response.ok) throw new Error('删除失败');
 
@@ -416,8 +479,11 @@
                     : `${API_BASE}/api/notifications`;
 
                 const response = await fetch(url, {
-                    method: 'DELETE'
+                    method: 'DELETE',
+                    headers: getAuthHeaders()
                 });
+
+                if (handleAuthError(response)) return;
 
                 if (!response.ok) throw new Error('删除失败');
 
@@ -541,6 +607,7 @@
 
         document.getElementById('applyFilters').addEventListener('click', loadNotifications);
         document.getElementById('deleteAllBtn').addEventListener('click', deleteAllNotifications);
+        document.getElementById('logoutBtn').addEventListener('click', logout);
 
         // Update relative times every minute
         setInterval(() => {
@@ -561,9 +628,11 @@
             loadStats();
         }, 30000);
 
-        // Initial load
-        loadNotifications();
-        loadStats();
+        // Check auth and initial load
+        if (checkAuth()) {
+            loadNotifications();
+            loadStats();
+        }
     </script>
 </body>
 </html>

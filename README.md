@@ -15,22 +15,31 @@
 
 ## 快速开始
 
-### 安装依赖
+### 🐳 Docker 部署（推荐）
 
+使用 Docker Compose 一键启动：
+
+```bash
+docker-compose up -d
+```
+
+详细的 Docker 部署文档请查看 [README-DOCKER.md](README-DOCKER.md)
+
+### 📦 本地开发
+
+**安装依赖:**
 ```bash
 go mod download
 ```
 
-### 运行服务
-
+**运行服务:**
 ```bash
 go run main.go
 ```
 
 服务将在 `http://localhost:8080` 启动。
 
-### 自定义端口
-
+**自定义端口:**
 ```bash
 PORT=3000 go run main.go
 ```
