@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>账号设置 - WebBark</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @keyframes fadeIn {
+            from {
+                opacity: 0;
+                transform: translateY(10px);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+        .fade-in {
+            animation: fadeIn 0.3s ease-out;
+        }
+    </style>
+</head>
+<body class="bg-gray-50 min-h-screen">
+    <!-- Header -->
+    <header class="bg-white shadow-sm border-b border-gray-200">
+        <div class="max-w-7xl mx-auto px-4 py-3">
+            <div class="flex items-center justify-between">
+                <div class="flex items-center space-x-2">
+                    <svg class="w-6 h-6 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"></path>
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path>
+                    </svg>
+                    <h1 class="text-xl font-bold text-gray-900">账号设置</h1>
+                </div>
+                <div class="flex items-center space-x-2">
+                    <a href="/" class="px-3 py-1.5 text-sm text-gray-700 hover:text-gray-900 border border-gray-300 rounded hover:bg-gray-50 transition-colors">
+                        返回通知
+                    </a>
+                    <a href="/devices.html" class="px-3 py-1.5 text-sm text-gray-700 hover:text-gray-900 border border-gray-300 rounded hover:bg-gray-50 transition-colors">
+                        设备管理
+                    </a>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Content -->
+    <main class="max-w-3xl mx-auto px-4 py-6">
+        <!-- User Info Card -->
+        <div class="bg-white rounded-lg shadow-sm border border-gray-200 p-6 mb-6 fade-in">
+            <h2 class="text-lg font-semibold text-gray-900 mb-4">账号信息</h2>
+            <div class="space-y-3">
+                <div class="flex items-center justify-between py-2">
+                    <span class="text-gray-600">当前用户名</span>
+                    <span id="currentUsername" class="font-medium text-gray-900">-</span>
+                </div>
+                <div class="flex items-center justify-between py-2">
+                    <span class="text-gray-600">创建时间</span>
+                    <span id="createdAt" class="text-gray-700">-</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- Change Password Card -->
+        <div class="bg-white rounded-lg shadow-sm border border-gray-200 p-6 mb-6 fade-in" style="animation-delay: 0.1s">
+            <h2 class="text-lg font-semibold text-gray-900 mb-4">修改密码</h2>
+
+            <div id="passwordError" class="hidden mb-4 p-3 bg-red-50 border border-red-200 rounded text-red-700 text-sm"></div>
+            <div id="passwordSuccess" class="hidden mb-4 p-3 bg-green-50 border border-green-200 rounded text-green-700 text-sm"></div>
+
+            <form id="changePasswordForm" class="space-y-4">
+                <div>
+                    <label for="oldPassword" class="block text-sm font-medium text-gray-700 mb-2">
+                        当前密码
+                    </label>
+                    <input
+                        type="password"
+                        id="oldPassword"
+                        required
+                        autocomplete="current-password"
+                        class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                        placeholder="请输入当前密码">
+                </div>
+
+                <div>
+                    <label for="newPassword" class="block text-sm font-medium text-gray-700 mb-2">
+                        新密码
+                    </label>
+                    <input
+                        type="password"
+                        id="newPassword"
+                        required
+                        autocomplete="new-password"
+                        class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                        placeholder="请输入新密码">
+                </div>
+
+                <div>
+                    <label for="confirmPassword" class="block text-sm font-medium text-gray-700 mb-2">
+                        确认新密码
+                    </label>
+                    <input
+                        type="password"
+                        id="confirmPassword"
+                        required
+                        autocomplete="new-password"
+                        class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                        placeholder="请再次输入新密码">
+                </div>
+
+                <button
+                    type="submit"
+                    id="changePasswordBtn"
+                    class="w-full py-2 bg-blue-600 text-white rounded-lg font-medium hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 transition-colors">
+                    修改密码
+                </button>
+            </form>
+        </div>
+
+        <!-- Change Username Card -->
+        <div class="bg-white rounded-lg shadow-sm border border-gray-200 p-6 mb-6 fade-in" style="animation-delay: 0.2s">
+            <h2 class="text-lg font-semibold text-gray-900 mb-4">修改用户名</h2>
+
+            <div id="usernameError" class="hidden mb-4 p-3 bg-red-50 border border-red-200 rounded text-red-700 text-sm"></div>
+            <div id="usernameSuccess" class="hidden mb-4 p-3 bg-green-50 border border-green-200 rounded text-green-700 text-sm"></div>
+
+            <form id="changeUsernameForm" class="space-y-4">
+                <div>
+                    <label for="newUsername" class="block text-sm font-medium text-gray-700 mb-2">
+                        新用户名
+                    </label>
+                    <input
+                        type="text"
+                        id="newUsername"
+                        required
+                        autocomplete="username"
+                        class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                        placeholder="请输入新用户名">
+                </div>
+
+                <div>
+                    <label for="passwordForUsername" class="block text-sm font-medium text-gray-700 mb-2">
+                        确认密码
+                    </label>
+                    <input
+                        type="password"
+                        id="passwordForUsername"
+                        required
+                        autocomplete="current-password"
+                        class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                        placeholder="请输入当前密码以确认">
+                </div>
+
+                <button
+                    type="submit"
+                    id="changeUsernameBtn"
+                    class="w-full py-2 bg-blue-600 text-white rounded-lg font-medium hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 transition-colors">
+                    修改用户名
+                </button>
+            </form>
+        </div>
+
+        <!-- Logout Card -->
+        <div class="bg-white rounded-lg shadow-sm border border-gray-200 p-6 fade-in" style="animation-delay: 0.3s">
+            <h2 class="text-lg font-semibold text-gray-900 mb-4">退出登录</h2>
+            <p class="text-gray-600 mb-4">退出当前账号，返回登录页面</p>
+            <button
+                id="logoutBtn"
+                class="w-full py-2 bg-red-600 text-white rounded-lg font-medium hover:bg-red-700 focus:outline-none focus:ring-2 focus:ring-red-500 focus:ring-offset-2 transition-colors">
+                退出登录
+            </button>
+        </div>
+    </main>
+
+    <script>
+        const API_BASE = '';
+
+        // Auth helpers
+        function getAuthHeaders() {
+            const token = localStorage.getItem('webbark_token');
+            return {
+                'Authorization': `Bearer ${token}`,
+                'Content-Type': 'application/json'
+            };
+        }
+
+        function checkAuth() {
+            const token = localStorage.getItem('webbark_token');
+            if (!token) {
+                window.location.href = '/login.html';
+                return false;
+            }
+            return true;
+        }
+
+        function handleAuthError(response) {
+            if (response.status === 401) {
+                localStorage.removeItem('webbark_token');
+                localStorage.removeItem('webbark_username');
+                window.location.href = '/login.html';
+                return true;
+            }
+            return false;
+        }
+
+        function logout() {
+            localStorage.removeItem('webbark_token');
+            localStorage.removeItem('webbark_username');
+            window.location.href = '/login.html';
+        }
+
+        // Show message
+        function showMessage(elementId, message, isError = false) {
+            const element = document.getElementById(elementId);
+            element.textContent = message;
+            element.classList.remove('hidden');
+            setTimeout(() => {
+                element.classList.add('hidden');
+            }, 5000);
+        }
+
+        // Load user info
+        async function loadUserInfo() {
+            if (!checkAuth()) return;
+
+            try {
+                const response = await fetch(`${API_BASE}/api/auth/verify`, {
+                    headers: getAuthHeaders()
+                });
+
+                if (handleAuthError(response)) return;
+
+                if (!response.ok) {
+                    throw new Error('Failed to load user info');
+                }
+
+                const data = await response.json();
+                document.getElementById('currentUsername').textContent = data.username;
+                document.getElementById('createdAt').textContent = new Date(data.created_at).toLocaleString('zh-CN');
+            } catch (error) {
+                console.error('Error loading user info:', error);
+            }
+        }
+
+        // Change password form
+        document.getElementById('changePasswordForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+
+            const oldPassword = document.getElementById('oldPassword').value;
+            const newPassword = document.getElementById('newPassword').value;
+            const confirmPassword = document.getElementById('confirmPassword').value;
+            const btn = document.getElementById('changePasswordBtn');
+
+            // Clear previous messages
+            document.getElementById('passwordError').classList.add('hidden');
+            document.getElementById('passwordSuccess').classList.add('hidden');
+
+            // Validate
+            if (newPassword !== confirmPassword) {
+                showMessage('passwordError', '两次输入的新密码不一致', true);
+                return;
+            }
+
+            if (newPassword.length < 4) {
+                showMessage('passwordError', '新密码长度至少4位', true);
+                return;
+            }
+
+            // Disable button
+            btn.disabled = true;
+            btn.textContent = '修改中...';
+
+            try {
+                const response = await fetch(`${API_BASE}/api/auth/change-password`, {
+                    method: 'POST',
+                    headers: getAuthHeaders(),
+                    body: JSON.stringify({
+                        old_password: oldPassword,
+                        new_password: newPassword
+                    })
+                });
+
+                if (handleAuthError(response)) return;
+
+                if (!response.ok) {
+                    const errorText = await response.text();
+                    throw new Error(errorText || '修改失败');
+                }
+
+                showMessage('passwordSuccess', '密码修改成功');
+                document.getElementById('changePasswordForm').reset();
+            } catch (error) {
+                console.error('Error changing password:', error);
+                showMessage('passwordError', error.message || '修改密码失败', true);
+            } finally {
+                btn.disabled = false;
+                btn.textContent = '修改密码';
+            }
+        });
+
+        // Change username form
+        document.getElementById('changeUsernameForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+
+            const newUsername = document.getElementById('newUsername').value.trim();
+            const password = document.getElementById('passwordForUsername').value;
+            const btn = document.getElementById('changeUsernameBtn');
+
+            // Clear previous messages
+            document.getElementById('usernameError').classList.add('hidden');
+            document.getElementById('usernameSuccess').classList.add('hidden');
+
+            // Validate
+            if (newUsername.length < 3) {
+                showMessage('usernameError', '用户名长度至少3位', true);
+                return;
+            }
+
+            // Disable button
+            btn.disabled = true;
+            btn.textContent = '修改中...';
+
+            try {
+                const response = await fetch(`${API_BASE}/api/auth/change-username`, {
+                    method: 'POST',
+                    headers: getAuthHeaders(),
+                    body: JSON.stringify({
+                        password: password,
+                        new_username: newUsername
+                    })
+                });
+
+                if (handleAuthError(response)) return;
+
+                if (!response.ok) {
+                    const errorText = await response.text();
+                    throw new Error(errorText || '修改失败');
+                }
+
+                const data = await response.json();
+
+                // Update token and username
+                localStorage.setItem('webbark_token', data.token);
+                localStorage.setItem('webbark_username', data.username);
+
+                showMessage('usernameSuccess', '用户名修改成功');
+                document.getElementById('changeUsernameForm').reset();
+
+                // Reload user info
+                loadUserInfo();
+            } catch (error) {
+                console.error('Error changing username:', error);
+                showMessage('usernameError', error.message || '修改用户名失败', true);
+            } finally {
+                btn.disabled = false;
+                btn.textContent = '修改用户名';
+            }
+        });
+
+        // Logout button
+        document.getElementById('logoutBtn').addEventListener('click', logout);
+
+        // Initial load
+        if (checkAuth()) {
+            loadUserInfo();
+        }
+    </script>
+</body>
+</html>

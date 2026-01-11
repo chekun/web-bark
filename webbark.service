@@ -1,0 +1,49 @@
+[Unit]
+Description=WebBark Notification Service
+Documentation=https://github.com/yourusername/webbark
+After=network.target
+
+[Service]
+Type=simple
+User=webbark
+Group=webbark
+WorkingDirectory=/opt/webbark
+
+# Environment variables
+Environment="PORT=8080"
+Environment="DB_PATH=/opt/webbark/data/webbark.db"
+Environment="JWT_SECRET=change-this-to-a-random-secret-key-at-least-32-characters"
+Environment="DEFAULT_USERNAME=admin"
+Environment="DEFAULT_PASSWORD=change-this-password"
+# Environment="ALLOWED_IPS=192.168.1.0/24,10.0.0.100"
+# Environment="TLS_CERT=/opt/webbark/cert.pem"
+# Environment="TLS_KEY=/opt/webbark/key.pem"
+
+# Alternatively, load from environment file (recommended for production)
+# EnvironmentFile=/opt/webbark/webbark.env
+
+# Execute
+ExecStart=/opt/webbark/webbark
+
+# Restart policy
+Restart=always
+RestartSec=5s
+
+# Security hardening
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/webbark/data
+
+# Limits
+LimitNOFILE=65536
+LimitNPROC=4096
+
+# Logging
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=webbark
+
+[Install]
+WantedBy=multi-user.target
