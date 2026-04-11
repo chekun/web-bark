@@ -69,6 +69,9 @@
                     <a href="/" class="px-3 py-1.5 text-sm text-gray-700 hover:text-gray-900 border border-gray-300 rounded hover:bg-gray-50 transition-colors">
                         返回通知
                     </a>
+                    <a id="usersLink" href="/users.html" class="hidden px-3 py-1.5 text-sm text-gray-700 hover:text-gray-900 border border-gray-300 rounded hover:bg-gray-50 transition-colors">
+                        用户管理
+                    </a>
                     <a href="/settings.html" class="px-3 py-1.5 text-sm text-gray-700 hover:text-gray-900 border border-gray-300 rounded hover:bg-gray-50 transition-colors">
                         设置
                     </a>
@@ -172,6 +175,12 @@
                     </div>
                     <p class="text-xs text-gray-500 ml-6">开启后，接收到的通知将自动转发到真实的 iOS Bark 应用</p>
 
+                    <div id="ownerField" class="hidden">
+                        <label class="block text-sm font-medium text-gray-700 mb-1">归属用户</label>
+                        <div id="ownerCheckboxes" class="space-y-1 max-h-32 overflow-y-auto border border-gray-200 rounded p-2"></div>
+                        <p class="text-xs text-gray-500 mt-1">可分配给多个用户（仅管理员可见）</p>
+                    </div>
+
                     <div class="flex justify-end space-x-2 pt-3">
                         <button type="button" onclick="closeModal()"
                             class="px-3 py-1.5 text-sm border border-gray-300 text-gray-700 rounded hover:bg-gray-50 transition-colors">
@@ -242,6 +251,7 @@
         const API_BASE = '';
         let devices = [];
         let editingDevice = null;
+        let allUsers = [];
 
         // Auth helpers
         function getAuthHeaders() {
@@ -274,7 +284,12 @@
         function logout() {
             localStorage.removeItem('webbark_token');
             localStorage.removeItem('webbark_username');
+            localStorage.removeItem('webbark_role');
             window.location.href = '/login.html';
+        }
+
+        function isAdmin() {
+            return localStorage.getItem('webbark_role') === 'admin';
         }
 
         // Custom confirm dialog
@@ -466,6 +481,8 @@
                     <div class="flex-1 min-w-0">
                         <h3 class="text-sm font-semibold text-gray-900 truncate">${escapeHtml(device.device_alias)}</h3>
                         <p class="text-xs text-gray-600 font-mono truncate">${escapeHtml(device.device_key)}</p>
+                        ${isAdmin() && device.users && device.users.length > 0 ?
+                            `<p class="text-xs text-blue-600 mt-0.5">归属: ${device.users.map(u => escapeHtml(u.username)).join(', ')}</p>` : ''}
                     </div>
                     ${device.enable_forward ?
                         '<span class="px-2 py-0.5 bg-green-100 text-green-700 text-xs font-medium rounded ml-2 flex-shrink-0">✓ 转发</span>' :
@@ -496,6 +513,12 @@
                 </div>
 
                 <div class="flex justify-end space-x-2">
+                    ${device.enable_forward && device.device_token && device.bark_server_url ? `
+                    <button onclick="testForward('${escapeHtml(device.device_key)}')"
+                        class="px-2 py-1 text-xs bg-green-50 text-green-700 rounded hover:bg-green-100 transition-colors">
+                        测试转发
+                    </button>
+                    ` : ''}
                     <button onclick="editDevice('${escapeHtml(device.device_key)}')"
                         class="px-2 py-1 text-xs bg-blue-50 text-blue-700 rounded hover:bg-blue-100 transition-colors">
                         编辑
@@ -510,12 +533,47 @@
             return card;
         }
 
+        // Load users list for admin (populates owner checkboxes)
+        async function loadUsersForAdmin() {
+            if (!isAdmin()) return;
+            try {
+                const response = await fetch(`${API_BASE}/api/admin/users`, {
+                    headers: getAuthHeaders()
+                });
+                if (!response.ok) return;
+                allUsers = await response.json();
+                populateOwnerCheckboxes([]);
+            } catch (e) {
+                console.error('Error loading users:', e);
+            }
+        }
+
+        function populateOwnerCheckboxes(selectedUserIDs) {
+            const container = document.getElementById('ownerCheckboxes');
+            container.innerHTML = '';
+            allUsers.forEach(u => {
+                const checked = selectedUserIDs && selectedUserIDs.includes(u.id);
+                const label = document.createElement('label');
+                label.className = 'flex items-center gap-2 text-sm cursor-pointer';
+                label.innerHTML = `
+                    <input type="checkbox" class="owner-checkbox w-4 h-4 text-blue-600 border-gray-300 rounded"
+                           value="${u.id}" ${checked ? 'checked' : ''}>
+                    <span>${escapeHtml(u.username)} <span class="text-xs text-gray-500">(${u.role})</span></span>
+                `;
+                container.appendChild(label);
+            });
+        }
+
         // Open modal for adding device
         document.getElementById('addDeviceBtn').addEventListener('click', () => {
             editingDevice = null;
             document.getElementById('modalTitle').textContent = '添加设备';
             document.getElementById('deviceForm').reset();
             document.getElementById('deviceKey').disabled = false;
+            if (isAdmin()) {
+                document.getElementById('ownerField').classList.remove('hidden');
+                populateOwnerCheckboxes([]);
+            }
             document.getElementById('deviceModal').classList.remove('hidden');
         });
 
@@ -532,6 +590,11 @@
             document.getElementById('deviceToken').value = device.device_token || '';
             document.getElementById('barkServerUrl').value = device.bark_server_url || '';
             document.getElementById('enableForward').checked = device.enable_forward;
+            if (isAdmin()) {
+                document.getElementById('ownerField').classList.remove('hidden');
+                const selectedIDs = (device.users || []).map(u => u.id);
+                populateOwnerCheckboxes(selectedIDs);
+            }
             document.getElementById('deviceModal').classList.remove('hidden');
         }
 
@@ -582,6 +645,12 @@
                 enable_forward: document.getElementById('enableForward').checked
             };
 
+            // Admin: include user_ids from checkboxes
+            if (isAdmin()) {
+                const checkboxes = document.querySelectorAll('.owner-checkbox:checked');
+                formData.user_ids = Array.from(checkboxes).map(cb => parseInt(cb.value, 10));
+            }
+
             try {
                 let response;
                 if (editingDevice) {
@@ -620,6 +689,34 @@
             }
         });
 
+        // Test forward
+        async function testForward(deviceKey) {
+            try {
+                const btn = event.target;
+                const originalText = btn.textContent;
+                btn.textContent = '发送中...';
+                btn.disabled = true;
+
+                const response = await fetch(`${API_BASE}/api/devices/${encodeURIComponent(deviceKey)}/test`, {
+                    method: 'POST',
+                    headers: getAuthHeaders()
+                });
+
+                if (handleAuthError(response)) return;
+
+                const data = await response.json();
+                if (response.ok && data.status === 'ok') {
+                    await showAlert('测试成功', '测试通知已发送到你的 iOS 设备，请检查是否收到通知。', 'success');
+                } else {
+                    await showAlert('测试失败', data.message || '发送失败，请检查配置', 'error');
+                }
+            } catch (error) {
+                await showAlert('测试失败', '请求失败: ' + error.message, 'error');
+            } finally {
+                loadDevices();
+            }
+        }
+
         // Escape HTML
         function escapeHtml(text) {
             if (!text) return '';
@@ -652,6 +749,11 @@
 
         // Check auth and initial load
         if (checkAuth()) {
+            // Show user management link for admins
+            if (isAdmin()) {
+                document.getElementById('usersLink').classList.remove('hidden');
+                loadUsersForAdmin();
+            }
             loadDevices();
         }
     </script>

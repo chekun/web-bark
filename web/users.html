@@ -1,0 +1,628 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>用户管理 - WebBark</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        .user-card {
+            transition: all 0.2s ease;
+        }
+        .user-card:hover {
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+        }
+        @keyframes slideIn {
+            from {
+                opacity: 0;
+                transform: translateY(10px);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+        .slide-in {
+            animation: slideIn 0.3s ease-out;
+        }
+        @keyframes fadeIn {
+            from { opacity: 0; }
+            to { opacity: 1; }
+        }
+        @keyframes scaleIn {
+            from { opacity: 0; transform: scale(0.95); }
+            to { opacity: 1; transform: scale(1); }
+        }
+        .modal-backdrop { animation: fadeIn 0.2s ease-out; }
+        .modal-content { animation: scaleIn 0.2s ease-out; }
+    </style>
+</head>
+<body class="bg-gray-50 min-h-screen">
+    <!-- Header -->
+    <header class="bg-white shadow-sm border-b border-gray-200">
+        <div class="max-w-7xl mx-auto px-4 py-3">
+            <div class="flex items-center justify-between">
+                <div class="flex items-center space-x-2">
+                    <svg class="w-6 h-6 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z"></path>
+                    </svg>
+                    <h1 class="text-xl font-bold text-gray-900">用户管理</h1>
+                    <div class="flex items-center ml-4 text-xs text-gray-600">
+                        <span>用户数: <b id="userCount" class="text-gray-900">-</b></span>
+                    </div>
+                </div>
+                <div class="flex items-center space-x-2">
+                    <a href="/" class="px-3 py-1.5 text-sm text-gray-700 hover:text-gray-900 border border-gray-300 rounded hover:bg-gray-50 transition-colors">
+                        返回通知
+                    </a>
+                    <a href="/devices.html" class="px-3 py-1.5 text-sm text-gray-700 hover:text-gray-900 border border-gray-300 rounded hover:bg-gray-50 transition-colors">
+                        设备管理
+                    </a>
+                    <button id="addUserBtn" class="px-3 py-1.5 text-sm bg-blue-600 text-white rounded hover:bg-blue-700 transition-colors">
+                        + 添加用户
+                    </button>
+                    <button id="logoutBtn" class="px-3 py-1.5 text-sm text-gray-700 hover:text-gray-900 border border-gray-300 rounded hover:bg-gray-50 transition-colors">
+                        退出
+                    </button>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Content -->
+    <main class="max-w-7xl mx-auto px-4 py-4">
+        <!-- Loading Spinner -->
+        <div id="loadingSpinner" class="text-center py-12">
+            <svg class="animate-spin h-8 w-8 text-blue-600 mx-auto" fill="none" viewBox="0 0 24 24">
+                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+            </svg>
+            <p class="mt-2 text-sm text-gray-500">加载中...</p>
+        </div>
+
+        <!-- Empty State -->
+        <div id="emptyState" class="hidden text-center py-12">
+            <svg class="w-12 h-12 text-gray-300 mx-auto mb-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z"></path>
+            </svg>
+            <p class="text-gray-500 mb-3">暂无用户</p>
+        </div>
+
+        <!-- Users List -->
+        <div id="usersList" class="grid grid-cols-1 md:grid-cols-2 gap-2"></div>
+    </main>
+
+    <!-- Add/Edit User Modal -->
+    <div id="userModal" class="hidden fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
+        <div class="bg-white rounded-lg shadow-xl max-w-md w-full max-h-[90vh] overflow-y-auto">
+            <div class="p-4">
+                <div class="flex items-center justify-between mb-4">
+                    <h2 id="modalTitle" class="text-lg font-bold text-gray-900">添加用户</h2>
+                    <button onclick="closeModal()" class="text-gray-400 hover:text-gray-600">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
+                        </svg>
+                    </button>
+                </div>
+
+                <form id="userForm" class="space-y-3">
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-1">
+                            用户名 <span class="text-red-500">*</span>
+                        </label>
+                        <input type="text" id="inputUsername" name="username" required
+                            class="w-full px-2 py-1.5 text-sm border border-gray-300 rounded focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                            placeholder="例如: alice">
+                        <p class="text-xs text-gray-500 mt-1">创建后不可修改</p>
+                    </div>
+
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-1">
+                            角色 <span class="text-red-500">*</span>
+                        </label>
+                        <select id="inputRole" name="role"
+                            class="w-full px-2 py-1.5 text-sm border border-gray-300 rounded focus:ring-2 focus:ring-blue-500 focus:border-transparent">
+                            <option value="user">普通用户</option>
+                            <option value="admin">管理员</option>
+                        </select>
+                    </div>
+
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-1">
+                            密码 <span id="passwordRequired" class="text-red-500">*</span>
+                        </label>
+                        <input type="password" id="inputPassword" name="password"
+                            class="w-full px-2 py-1.5 text-sm border border-gray-300 rounded focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                            placeholder="请输入密码">
+                        <p id="passwordHint" class="text-xs text-gray-500 mt-1">创建时必填；编辑时留空则不修改密码</p>
+                    </div>
+
+                    <div class="flex justify-end space-x-2 pt-3">
+                        <button type="button" onclick="closeModal()"
+                            class="px-3 py-1.5 text-sm border border-gray-300 text-gray-700 rounded hover:bg-gray-50 transition-colors">
+                            取消
+                        </button>
+                        <button type="submit"
+                            class="px-3 py-1.5 text-sm bg-blue-600 text-white rounded hover:bg-blue-700 transition-colors">
+                            保存
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Custom Confirm Dialog -->
+    <div id="confirmDialog" class="hidden fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4 modal-backdrop">
+        <div class="bg-white rounded-lg shadow-xl max-w-md w-full modal-content">
+            <div class="p-5">
+                <div class="flex items-start mb-4">
+                    <div id="confirmIcon" class="flex-shrink-0 w-10 h-10 rounded-full flex items-center justify-center mr-3">
+                        <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"></path>
+                        </svg>
+                    </div>
+                    <div class="flex-1">
+                        <h3 id="confirmTitle" class="text-lg font-semibold text-gray-900 mb-2"></h3>
+                        <p id="confirmMessage" class="text-sm text-gray-600 whitespace-pre-line"></p>
+                    </div>
+                </div>
+                <div class="flex justify-end space-x-2">
+                    <button id="confirmCancel" class="px-4 py-2 text-sm border border-gray-300 text-gray-700 rounded hover:bg-gray-50 transition-colors">
+                        取消
+                    </button>
+                    <button id="confirmOk" class="px-4 py-2 text-sm bg-red-600 text-white rounded hover:bg-red-700 transition-colors">
+                        确定
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Custom Alert Dialog -->
+    <div id="alertDialog" class="hidden fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4 modal-backdrop">
+        <div class="bg-white rounded-lg shadow-xl max-w-md w-full modal-content">
+            <div class="p-5">
+                <div class="flex items-start mb-4">
+                    <div id="alertIcon" class="flex-shrink-0 w-10 h-10 rounded-full flex items-center justify-center mr-3">
+                        <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path>
+                        </svg>
+                    </div>
+                    <div class="flex-1">
+                        <h3 id="alertTitle" class="text-lg font-semibold text-gray-900 mb-2"></h3>
+                        <p id="alertMessage" class="text-sm text-gray-600"></p>
+                    </div>
+                </div>
+                <div class="flex justify-end">
+                    <button id="alertOk" class="px-4 py-2 text-sm bg-blue-600 text-white rounded hover:bg-blue-700 transition-colors">
+                        确定
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const API_BASE = '';
+        let users = [];
+        let editingUser = null;
+
+        // Auth helpers
+        function getAuthHeaders() {
+            const token = localStorage.getItem('webbark_token');
+            return {
+                'Authorization': `Bearer ${token}`,
+                'Content-Type': 'application/json'
+            };
+        }
+
+        function checkAuth() {
+            const token = localStorage.getItem('webbark_token');
+            if (!token) {
+                window.location.href = '/login.html';
+                return false;
+            }
+            const role = localStorage.getItem('webbark_role');
+            if (role !== 'admin') {
+                // Verify via API in case localStorage is stale
+                fetch(`${API_BASE}/api/auth/verify`, { headers: { 'Authorization': `Bearer ${token}` } })
+                    .then(r => r.ok ? r.json() : null)
+                    .then(data => {
+                        if (!data || data.role !== 'admin') {
+                            window.location.href = '/';
+                        }
+                    })
+                    .catch(() => window.location.href = '/');
+                return false;
+            }
+            return true;
+        }
+
+        function handleAuthError(response) {
+            if (response.status === 401) {
+                localStorage.removeItem('webbark_token');
+                localStorage.removeItem('webbark_username');
+                localStorage.removeItem('webbark_role');
+                window.location.href = '/login.html';
+                return true;
+            }
+            if (response.status === 403) {
+                window.location.href = '/';
+                return true;
+            }
+            return false;
+        }
+
+        function logout() {
+            localStorage.removeItem('webbark_token');
+            localStorage.removeItem('webbark_username');
+            localStorage.removeItem('webbark_role');
+            window.location.href = '/login.html';
+        }
+
+        // Custom confirm dialog
+        function showConfirm(title, message, type = 'warning') {
+            return new Promise((resolve) => {
+                const dialog = document.getElementById('confirmDialog');
+                const icon = document.getElementById('confirmIcon');
+                const titleEl = document.getElementById('confirmTitle');
+                const messageEl = document.getElementById('confirmMessage');
+                const okBtn = document.getElementById('confirmOk');
+                const cancelBtn = document.getElementById('confirmCancel');
+
+                titleEl.textContent = title;
+                messageEl.textContent = message;
+
+                if (type === 'danger') {
+                    icon.className = 'flex-shrink-0 w-10 h-10 rounded-full flex items-center justify-center mr-3 bg-red-100 text-red-600';
+                } else {
+                    icon.className = 'flex-shrink-0 w-10 h-10 rounded-full flex items-center justify-center mr-3 bg-yellow-100 text-yellow-600';
+                }
+
+                dialog.classList.remove('hidden');
+
+                const handleOk = () => {
+                    dialog.classList.add('hidden');
+                    okBtn.removeEventListener('click', handleOk);
+                    cancelBtn.removeEventListener('click', handleCancel);
+                    resolve(true);
+                };
+
+                const handleCancel = () => {
+                    dialog.classList.add('hidden');
+                    okBtn.removeEventListener('click', handleOk);
+                    cancelBtn.removeEventListener('click', handleCancel);
+                    resolve(false);
+                };
+
+                okBtn.addEventListener('click', handleOk);
+                cancelBtn.addEventListener('click', handleCancel);
+
+                dialog.addEventListener('click', (e) => {
+                    if (e.target === dialog) handleCancel();
+                });
+
+                const handleEscape = (e) => {
+                    if (e.key === 'Escape') {
+                        handleCancel();
+                        document.removeEventListener('keydown', handleEscape);
+                    }
+                };
+                document.addEventListener('keydown', handleEscape);
+            });
+        }
+
+        // Custom alert dialog
+        function showAlert(title, message, type = 'info') {
+            return new Promise((resolve) => {
+                const dialog = document.getElementById('alertDialog');
+                const icon = document.getElementById('alertIcon');
+                const titleEl = document.getElementById('alertTitle');
+                const messageEl = document.getElementById('alertMessage');
+                const okBtn = document.getElementById('alertOk');
+
+                titleEl.textContent = title;
+                messageEl.textContent = message;
+
+                if (type === 'success') {
+                    icon.className = 'flex-shrink-0 w-10 h-10 rounded-full flex items-center justify-center mr-3 bg-green-100 text-green-600';
+                    icon.innerHTML = `<svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path>
+                    </svg>`;
+                } else if (type === 'error') {
+                    icon.className = 'flex-shrink-0 w-10 h-10 rounded-full flex items-center justify-center mr-3 bg-red-100 text-red-600';
+                    icon.innerHTML = `<svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
+                    </svg>`;
+                } else {
+                    icon.className = 'flex-shrink-0 w-10 h-10 rounded-full flex items-center justify-center mr-3 bg-blue-100 text-blue-600';
+                    icon.innerHTML = `<svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path>
+                    </svg>`;
+                }
+
+                dialog.classList.remove('hidden');
+
+                const handleOk = () => {
+                    dialog.classList.add('hidden');
+                    okBtn.removeEventListener('click', handleOk);
+                    resolve();
+                };
+
+                okBtn.addEventListener('click', handleOk);
+
+                const handleEscape = (e) => {
+                    if (e.key === 'Escape') {
+                        handleOk();
+                        document.removeEventListener('keydown', handleEscape);
+                    }
+                };
+                document.addEventListener('keydown', handleEscape);
+            });
+        }
+
+        // Format relative time
+        function formatRelativeTime(dateString) {
+            const now = new Date();
+            const past = new Date(dateString);
+            const diffMs = now - past;
+            const diffSecs = Math.floor(diffMs / 1000);
+            const diffMins = Math.floor(diffSecs / 60);
+            const diffHours = Math.floor(diffMins / 60);
+            const diffDays = Math.floor(diffHours / 24);
+
+            if (diffSecs < 60) {
+                return '刚刚';
+            } else if (diffMins < 60) {
+                return `${diffMins}分钟前`;
+            } else if (diffHours < 24) {
+                return `${diffHours}小时前`;
+            } else if (diffDays < 7) {
+                return `${diffDays}天前`;
+            } else {
+                return past.toLocaleString('zh-CN', { month: '2-digit', day: '2-digit' });
+            }
+        }
+
+        // Load users
+        async function loadUsers() {
+            try {
+                document.getElementById('loadingSpinner').classList.remove('hidden');
+                document.getElementById('usersList').innerHTML = '';
+                document.getElementById('emptyState').classList.add('hidden');
+
+                const response = await fetch(`${API_BASE}/api/admin/users`, {
+                    headers: getAuthHeaders()
+                });
+
+                if (handleAuthError(response)) return;
+
+                if (!response.ok) {
+                    throw new Error('Failed to load users');
+                }
+
+                users = await response.json();
+
+                document.getElementById('loadingSpinner').classList.add('hidden');
+                document.getElementById('userCount').textContent = users.length;
+
+                if (users.length === 0) {
+                    document.getElementById('emptyState').classList.remove('hidden');
+                    return;
+                }
+
+                displayUsers(users);
+            } catch (error) {
+                console.error('Error loading users:', error);
+                document.getElementById('loadingSpinner').classList.add('hidden');
+                await showAlert('加载失败', '加载用户列表失败: ' + error.message, 'error');
+            }
+        }
+
+        // Display users
+        function displayUsers(users) {
+            const container = document.getElementById('usersList');
+            container.innerHTML = '';
+            users.forEach((user, index) => {
+                const card = createUserCard(user);
+                card.style.animationDelay = `${index * 0.03}s`;
+                container.appendChild(card);
+            });
+        }
+
+        // Create user card
+        function createUserCard(user) {
+            const card = document.createElement('div');
+            card.className = 'user-card bg-white rounded border border-gray-200 p-3 slide-in';
+
+            const createdTime = formatRelativeTime(user.created_at);
+            const currentUsername = localStorage.getItem('webbark_username');
+            const isSelf = user.username === currentUsername;
+
+            const roleBadge = user.role === 'admin'
+                ? '<span class="px-2 py-0.5 bg-blue-100 text-blue-700 text-xs font-medium rounded">管理员</span>'
+                : '<span class="px-2 py-0.5 bg-gray-100 text-gray-600 text-xs font-medium rounded">普通用户</span>';
+
+            card.innerHTML = `
+                <div class="flex items-start justify-between mb-2">
+                    <div class="flex-1 min-w-0">
+                        <div class="flex items-center gap-2">
+                            <h3 class="text-sm font-semibold text-gray-900">${escapeHtml(user.username)}</h3>
+                            ${isSelf ? '<span class="px-1.5 py-0.5 bg-green-100 text-green-700 text-xs rounded">当前用户</span>' : ''}
+                        </div>
+                        <div class="flex items-center gap-2 mt-1">
+                            ${roleBadge}
+                            <span class="text-xs text-gray-500">设备数: ${user.device_count || 0}</span>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="flex items-center justify-between text-xs text-gray-500 mb-2">
+                    <span>创建: ${createdTime}</span>
+                </div>
+
+                <div class="flex justify-end space-x-2">
+                    <button onclick="editUser(${user.id})"
+                        class="px-2 py-1 text-xs bg-blue-50 text-blue-700 rounded hover:bg-blue-100 transition-colors">
+                        编辑
+                    </button>
+                    ${!isSelf ? `
+                    <button onclick="deleteUser(${user.id}, '${escapeHtml(user.username)}')"
+                        class="px-2 py-1 text-xs bg-red-50 text-red-700 rounded hover:bg-red-100 transition-colors">
+                        删除
+                    </button>
+                    ` : ''}
+                </div>
+            `;
+
+            return card;
+        }
+
+        // Open add modal
+        document.getElementById('addUserBtn').addEventListener('click', () => {
+            editingUser = null;
+            document.getElementById('modalTitle').textContent = '添加用户';
+            document.getElementById('userForm').reset();
+            document.getElementById('inputUsername').disabled = false;
+            document.getElementById('inputPassword').required = true;
+            document.getElementById('passwordRequired').classList.remove('hidden');
+            document.getElementById('passwordHint').textContent = '创建时必填';
+            document.getElementById('userModal').classList.remove('hidden');
+        });
+
+        // Edit user
+        function editUser(userID) {
+            const user = users.find(u => u.id === userID);
+            if (!user) return;
+
+            editingUser = user;
+            document.getElementById('modalTitle').textContent = '编辑用户';
+            document.getElementById('inputUsername').value = user.username;
+            document.getElementById('inputUsername').disabled = true;
+            document.getElementById('inputRole').value = user.role;
+            document.getElementById('inputPassword').value = '';
+            document.getElementById('inputPassword').required = false;
+            document.getElementById('passwordRequired').classList.add('hidden');
+            document.getElementById('passwordHint').textContent = '留空则不修改密码';
+            document.getElementById('userModal').classList.remove('hidden');
+        }
+
+        // Close modal
+        function closeModal() {
+            document.getElementById('userModal').classList.add('hidden');
+            editingUser = null;
+        }
+
+        // Delete user
+        async function deleteUser(userID, username) {
+            const confirmed = await showConfirm(
+                '删除用户',
+                `确定要删除用户 "${username}" 吗？\n\n该用户的设备将被转移给第一个管理员。`,
+                'danger'
+            );
+            if (!confirmed) return;
+
+            try {
+                const response = await fetch(`${API_BASE}/api/admin/users/${userID}`, {
+                    method: 'DELETE',
+                    headers: getAuthHeaders()
+                });
+
+                if (handleAuthError(response)) return;
+
+                if (!response.ok) {
+                    const errorText = await response.text();
+                    throw new Error(errorText || '删除失败');
+                }
+
+                await showAlert('删除成功', '用户已删除', 'success');
+                loadUsers();
+            } catch (error) {
+                console.error('Error deleting user:', error);
+                await showAlert('删除失败', '删除用户失败: ' + error.message, 'error');
+            }
+        }
+
+        // Handle form submission
+        document.getElementById('userForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+
+            const password = document.getElementById('inputPassword').value;
+            const role = document.getElementById('inputRole').value;
+
+            try {
+                let response;
+                if (editingUser) {
+                    // Update existing user
+                    const updateData = { role };
+                    if (password) updateData.new_password = password;
+
+                    response = await fetch(`${API_BASE}/api/admin/users/${editingUser.id}`, {
+                        method: 'PUT',
+                        headers: getAuthHeaders(),
+                        body: JSON.stringify(updateData)
+                    });
+                } else {
+                    // Create new user
+                    const username = document.getElementById('inputUsername').value.trim();
+                    if (!password) {
+                        await showAlert('验证失败', '创建用户时密码不能为空', 'error');
+                        return;
+                    }
+
+                    response = await fetch(`${API_BASE}/api/admin/users`, {
+                        method: 'POST',
+                        headers: getAuthHeaders(),
+                        body: JSON.stringify({ username, password, role })
+                    });
+                }
+
+                if (handleAuthError(response)) return;
+
+                if (!response.ok) {
+                    const errorText = await response.text();
+                    throw new Error(errorText || '保存失败');
+                }
+
+                await showAlert(
+                    editingUser ? '更新成功' : '添加成功',
+                    editingUser ? '用户已更新' : '用户已添加',
+                    'success'
+                );
+                closeModal();
+                loadUsers();
+            } catch (error) {
+                console.error('Error saving user:', error);
+                await showAlert('保存失败', '保存用户失败: ' + error.message, 'error');
+            }
+        });
+
+        // Escape HTML
+        function escapeHtml(text) {
+            if (!text) return '';
+            const div = document.createElement('div');
+            div.textContent = text;
+            return div.innerHTML;
+        }
+
+        // Close modal on escape key
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') closeModal();
+        });
+
+        // Close modal on backdrop click
+        document.getElementById('userModal').addEventListener('click', (e) => {
+            if (e.target.id === 'userModal') closeModal();
+        });
+
+        // Logout button
+        document.getElementById('logoutBtn').addEventListener('click', logout);
+
+        // Check auth and initial load
+        if (checkAuth()) {
+            loadUsers();
+        }
+    </script>
+</body>
+</html>

@@ -159,9 +159,10 @@
 
                 const data = await response.json();
 
-                // Save token and username
+                // Save token, username, and role
                 localStorage.setItem('webbark_token', data.token);
                 localStorage.setItem('webbark_username', data.username);
+                localStorage.setItem('webbark_role', data.role || 'user');
 
                 // Redirect to main page
                 window.location.href = '/';

@@ -27,24 +27,24 @@ var webFS embed.FS
 
 // PushRequest represents the Bark v2 API push request
 type PushRequest struct {
-	DeviceKey  string   `json:"device_key"`
-	DeviceKeys []string `json:"device_keys"`
-	Body       string   `json:"body"`
-	Title      string   `json:"title"`
-	Subtitle   string   `json:"subtitle"`
-	Badge      *int     `json:"badge"`
-	Sound      string   `json:"sound"`
-	Icon       string   `json:"icon"`
-	Group      string   `json:"group"`
-	Level      string   `json:"level"`
-	Volume     string   `json:"volume"`
-	Call       string   `json:"call"`
-	AutoCopy   string   `json:"autoCopy"`
-	Copy       string   `json:"copy"`
-	URL        string   `json:"url"`
-	Action     string   `json:"action"`
-	Ciphertext string   `json:"ciphertext"`
-	IsArchive  string   `json:"isArchive"`
+	DeviceKey  string   `json:"device_key,omitempty"`
+	DeviceKeys []string `json:"device_keys,omitempty"`
+	Body       string   `json:"body,omitempty"`
+	Title      string   `json:"title,omitempty"`
+	Subtitle   string   `json:"subtitle,omitempty"`
+	Badge      *int     `json:"badge,omitempty"`
+	Sound      string   `json:"sound,omitempty"`
+	Icon       string   `json:"icon,omitempty"`
+	Group      string   `json:"group,omitempty"`
+	Level      string   `json:"level,omitempty"`
+	Volume     string   `json:"volume,omitempty"`
+	Call       string   `json:"call,omitempty"`
+	AutoCopy   string   `json:"autoCopy,omitempty"`
+	Copy       string   `json:"copy,omitempty"`
+	URL        string   `json:"url,omitempty"`
+	Action     string   `json:"action,omitempty"`
+	Ciphertext string   `json:"ciphertext,omitempty"`
+	IsArchive  string   `json:"isArchive,omitempty"`
 }
 
 // PushResponse represents the API response
@@ -78,22 +78,31 @@ type Notification struct {
 	CreatedAt   string `json:"created_at"`
 }
 
+// UserRef represents a lightweight user reference
+type UserRef struct {
+	ID       int64  `json:"id"`
+	Username string `json:"username"`
+}
+
 // Device represents a device configuration
 type Device struct {
-	ID              int64  `json:"id"`
-	DeviceKey       string `json:"device_key"`
-	DeviceAlias     string `json:"device_alias"`
-	DeviceToken     string `json:"device_token"`
-	BarkServerURL   string `json:"bark_server_url"`
-	EnableForward   bool   `json:"enable_forward"`
-	CreatedAt       string `json:"created_at"`
-	UpdatedAt       string `json:"updated_at"`
+	ID            int64     `json:"id"`
+	DeviceKey     string    `json:"device_key"`
+	DeviceAlias   string    `json:"device_alias"`
+	DeviceToken   string    `json:"device_token"`
+	BarkServerURL string    `json:"bark_server_url"`
+	EnableForward bool      `json:"enable_forward"`
+	Users         []UserRef `json:"users,omitempty"`   // populated in GET responses
+	UserIDs       []int64   `json:"user_ids,omitempty"` // used in POST/PUT requests
+	CreatedAt     string    `json:"created_at"`
+	UpdatedAt     string    `json:"updated_at"`
 }
 
 // User represents a user account
 type User struct {
 	ID           int64  `json:"id"`
 	Username     string `json:"username"`
+	Role         string `json:"role"`
 	PasswordHash string `json:"-"`
 	CreatedAt    string `json:"created_at"`
 	UpdatedAt    string `json:"updated_at"`
@@ -109,6 +118,27 @@ type LoginRequest struct {
 type LoginResponse struct {
 	Token    string `json:"token"`
 	Username string `json:"username"`
+	Role     string `json:"role"`
+}
+
+// CreateUserRequest represents admin create user request
+type CreateUserRequest struct {
+	Username string `json:"username"`
+	Password string `json:"password"`
+	Role     string `json:"role"` // "admin" or "user"
+}
+
+// UpdateUserRequest represents admin update user request
+type UpdateUserRequest struct {
+	Role        string `json:"role"`
+	NewPassword string `json:"new_password"`
+}
+
+// TokenClaims holds parsed JWT claims
+type TokenClaims struct {
+	Username string
+	UserID   int64
+	Role     string
 }
 
 // ChangePasswordRequest represents change password request
@@ -242,9 +272,11 @@ func checkPassword(password, hash string) bool {
 }
 
 // Generate JWT token
-func generateToken(username string) (string, error) {
+func generateToken(user *User) (string, error) {
 	claims := jwt.MapClaims{
-		"username": username,
+		"username": user.Username,
+		"user_id":  user.ID,
+		"role":     user.Role,
 		"exp":      time.Now().Add(30 * 24 * time.Hour).Unix(), // 30 days
 	}
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
@@ -252,7 +284,7 @@ func generateToken(username string) (string, error) {
 }
 
 // Verify JWT token
-func verifyToken(tokenString string) (string, error) {
+func verifyToken(tokenString string) (*TokenClaims, error) {
 	token, err := jwt.Parse(tokenString, func(token *jwt.Token) (interface{}, error) {
 		if _, ok := token.Method.(*jwt.SigningMethodHMAC); !ok {
 			return nil, fmt.Errorf("unexpected signing method: %v", token.Header["alg"])
@@ -261,27 +293,32 @@ func verifyToken(tokenString string) (string, error) {
 	})
 
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 
 	if claims, ok := token.Claims.(jwt.MapClaims); ok && token.Valid {
 		username, ok := claims["username"].(string)
 		if !ok {
-			return "", fmt.Errorf("invalid token claims")
+			return nil, fmt.Errorf("invalid token claims")
 		}
-		return username, nil
+		var userID int64
+		if uid, ok := claims["user_id"].(float64); ok {
+			userID = int64(uid)
+		}
+		role, _ := claims["role"].(string)
+		return &TokenClaims{Username: username, UserID: userID, Role: role}, nil
 	}
 
-	return "", fmt.Errorf("invalid token")
+	return nil, fmt.Errorf("invalid token")
 }
 
 // Get user by username
 func getUserByUsername(username string) (*User, error) {
 	var user User
 	err := db.QueryRow(`
-		SELECT id, username, password_hash, created_at, updated_at
+		SELECT id, username, password_hash, role, created_at, updated_at
 		FROM users WHERE username = ?
-	`, username).Scan(&user.ID, &user.Username, &user.PasswordHash, &user.CreatedAt, &user.UpdatedAt)
+	`, username).Scan(&user.ID, &user.Username, &user.PasswordHash, &user.Role, &user.CreatedAt, &user.UpdatedAt)
 
 	if err == sql.ErrNoRows {
 		return nil, nil
@@ -322,10 +359,10 @@ func createDefaultUser() error {
 		return err
 	}
 
-	// Insert default user
+	// Insert default user as admin
 	_, err = db.Exec(`
-		INSERT INTO users (username, password_hash)
-		VALUES (?, ?)
+		INSERT INTO users (username, password_hash, role)
+		VALUES (?, ?, 'admin')
 	`, username, passwordHash)
 
 	if err != nil {
@@ -384,11 +421,24 @@ func initDB() error {
 		device_token TEXT,
 		bark_server_url TEXT,
 		enable_forward BOOLEAN DEFAULT 0,
+		user_id INTEGER REFERENCES users(id),
 		created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
 		updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
 	);`
 
 	_, err = db.Exec(createDevicesTableSQL)
+	if err != nil {
+		return err
+	}
+
+	// Create device_users join table for many-to-many device-user ownership
+	createDeviceUsersTableSQL := `CREATE TABLE IF NOT EXISTS device_users (
+		device_key TEXT NOT NULL,
+		user_id INTEGER NOT NULL REFERENCES users(id),
+		PRIMARY KEY (device_key, user_id)
+	);`
+
+	_, err = db.Exec(createDeviceUsersTableSQL)
 	if err != nil {
 		return err
 	}
@@ -414,6 +464,7 @@ func initDB() error {
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
 		username TEXT NOT NULL UNIQUE,
 		password_hash TEXT NOT NULL,
+		role TEXT NOT NULL DEFAULT 'user',
 		created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
 		updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
 	);`
@@ -423,9 +474,31 @@ func initDB() error {
 		return err
 	}
 
+	// Migrations for existing databases (ignore errors for already-existing columns)
+	db.Exec("ALTER TABLE users ADD COLUMN role TEXT DEFAULT 'admin'")
+	db.Exec("ALTER TABLE devices ADD COLUMN user_id INTEGER REFERENCES users(id)")
+
+	// Create device_users table (for existing installations, idempotent due to IF NOT EXISTS)
+	// Migrate existing devices.user_id to device_users
+	db.Exec(`INSERT OR IGNORE INTO device_users (device_key, user_id)
+		SELECT device_key, user_id FROM devices WHERE user_id IS NOT NULL`)
+
+	db.Exec("CREATE INDEX IF NOT EXISTS idx_device_users_user_id ON device_users(user_id);")
+
 	// Create default user if users table is empty
 	err = createDefaultUser()
-	return err
+	if err != nil {
+		return err
+	}
+
+	// Assign existing devices to first admin user if unassigned
+	db.Exec("UPDATE devices SET user_id = (SELECT id FROM users ORDER BY id LIMIT 1) WHERE user_id IS NULL")
+
+	// Migrate newly-assigned devices into device_users as well
+	db.Exec(`INSERT OR IGNORE INTO device_users (device_key, user_id)
+		SELECT device_key, user_id FROM devices WHERE user_id IS NOT NULL`)
+
+	return nil
 }
 
 func saveNotification(req PushRequest, deviceKey string) error {
@@ -481,6 +554,27 @@ func getDeviceConfig(deviceKey string) (*Device, error) {
 	return &device, nil
 }
 
+// getDeviceUsers fetches the list of users associated with a device
+func getDeviceUsers(deviceKey string) []UserRef {
+	rows, err := db.Query(`
+		SELECT u.id, u.username FROM device_users du
+		JOIN users u ON du.user_id = u.id
+		WHERE du.device_key = ?
+		ORDER BY u.id
+	`, deviceKey)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	users := make([]UserRef, 0)
+	for rows.Next() {
+		var u UserRef
+		rows.Scan(&u.ID, &u.Username)
+		users = append(users, u)
+	}
+	return users
+}
+
 // Forward to iOS Bark
 func forwardToBark(device *Device, req PushRequest) error {
 	if !device.EnableForward || device.BarkServerURL == "" || device.DeviceToken == "" {
@@ -493,6 +587,7 @@ func forwardToBark(device *Device, req PushRequest) error {
 	// Create forward request
 	forwardReq := req
 	forwardReq.DeviceKey = device.DeviceToken
+	forwardReq.DeviceKeys = nil // clear batch keys, only use single token
 
 	jsonData, err := json.Marshal(forwardReq)
 	if err != nil {
@@ -572,15 +667,40 @@ func authMiddleware(next http.Handler) http.Handler {
 		tokenString := parts[1]
 
 		// Verify token
-		username, err := verifyToken(tokenString)
+		claims, err := verifyToken(tokenString)
 		if err != nil {
 			http.Error(w, "Invalid token: "+err.Error(), http.StatusUnauthorized)
 			return
 		}
 
-		// Add username to context
-		ctx := context.WithValue(r.Context(), "username", username)
+		// Add claims to context
+		ctx := context.WithValue(r.Context(), "username", claims.Username)
+		ctx = context.WithValue(ctx, "user_id", claims.UserID)
+		ctx = context.WithValue(ctx, "role", claims.Role)
 		next.ServeHTTP(w, r.WithContext(ctx))
+	})
+}
+
+// isAdmin checks if the current request is from an admin user
+func isAdmin(r *http.Request) bool {
+	role, _ := r.Context().Value("role").(string)
+	return role == "admin"
+}
+
+// contextUserID returns the user ID from request context
+func contextUserID(r *http.Request) int64 {
+	id, _ := r.Context().Value("user_id").(int64)
+	return id
+}
+
+// adminMiddleware restricts access to admin users only
+func adminMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !isAdmin(r) {
+			http.Error(w, "Admin access required", http.StatusForbidden)
+			return
+		}
+		next.ServeHTTP(w, r)
 	})
 }
 
@@ -706,27 +826,54 @@ func getNotificationsHandler(w http.ResponseWriter, r *http.Request) {
 	var rows *sql.Rows
 	var err error
 
-	if deviceKey != "" {
-		rows, err = db.Query(`
-			SELECT n.id, n.device_key, COALESCE(d.device_alias, '') as device_alias,
-				   n.title, n.subtitle, n.body, n.badge, n.sound, n.icon,
-				   n.group_name, n.level, n.volume, n.call, n.auto_copy, n.copy,
-				   n.url, n.action, n.ciphertext, n.is_archive, n.created_at
-			FROM notifications n
-			LEFT JOIN devices d ON n.device_key = d.device_key
-			WHERE n.device_key = ?
-			ORDER BY n.created_at DESC
-			LIMIT ?`, deviceKey, limit)
+	if isAdmin(r) {
+		if deviceKey != "" {
+			rows, err = db.Query(`
+				SELECT n.id, n.device_key, COALESCE(d.device_alias, '') as device_alias,
+					   n.title, n.subtitle, n.body, n.badge, n.sound, n.icon,
+					   n.group_name, n.level, n.volume, n.call, n.auto_copy, n.copy,
+					   n.url, n.action, n.ciphertext, n.is_archive, n.created_at
+				FROM notifications n
+				LEFT JOIN devices d ON n.device_key = d.device_key
+				WHERE n.device_key = ?
+				ORDER BY n.created_at DESC
+				LIMIT ?`, deviceKey, limit)
+		} else {
+			rows, err = db.Query(`
+				SELECT n.id, n.device_key, COALESCE(d.device_alias, '') as device_alias,
+					   n.title, n.subtitle, n.body, n.badge, n.sound, n.icon,
+					   n.group_name, n.level, n.volume, n.call, n.auto_copy, n.copy,
+					   n.url, n.action, n.ciphertext, n.is_archive, n.created_at
+				FROM notifications n
+				LEFT JOIN devices d ON n.device_key = d.device_key
+				ORDER BY n.created_at DESC
+				LIMIT ?`, limit)
+		}
 	} else {
-		rows, err = db.Query(`
-			SELECT n.id, n.device_key, COALESCE(d.device_alias, '') as device_alias,
-				   n.title, n.subtitle, n.body, n.badge, n.sound, n.icon,
-				   n.group_name, n.level, n.volume, n.call, n.auto_copy, n.copy,
-				   n.url, n.action, n.ciphertext, n.is_archive, n.created_at
-			FROM notifications n
-			LEFT JOIN devices d ON n.device_key = d.device_key
-			ORDER BY n.created_at DESC
-			LIMIT ?`, limit)
+		// Non-admin: only show notifications for their own devices
+		if deviceKey != "" {
+			rows, err = db.Query(`
+				SELECT n.id, n.device_key, COALESCE(d.device_alias, '') as device_alias,
+					   n.title, n.subtitle, n.body, n.badge, n.sound, n.icon,
+					   n.group_name, n.level, n.volume, n.call, n.auto_copy, n.copy,
+					   n.url, n.action, n.ciphertext, n.is_archive, n.created_at
+				FROM notifications n
+				LEFT JOIN devices d ON n.device_key = d.device_key
+				WHERE n.device_key = ? AND n.device_key IN (SELECT device_key FROM device_users WHERE user_id = ?)
+				ORDER BY n.created_at DESC
+				LIMIT ?`, deviceKey, contextUserID(r), limit)
+		} else {
+			rows, err = db.Query(`
+				SELECT n.id, n.device_key, COALESCE(d.device_alias, '') as device_alias,
+					   n.title, n.subtitle, n.body, n.badge, n.sound, n.icon,
+					   n.group_name, n.level, n.volume, n.call, n.auto_copy, n.copy,
+					   n.url, n.action, n.ciphertext, n.is_archive, n.created_at
+				FROM notifications n
+				LEFT JOIN devices d ON n.device_key = d.device_key
+				WHERE n.device_key IN (SELECT device_key FROM device_users WHERE user_id = ?)
+				ORDER BY n.created_at DESC
+				LIMIT ?`, contextUserID(r), limit)
+		}
 	}
 
 	if err != nil {
@@ -760,37 +907,76 @@ func getStatsHandler(w http.ResponseWriter, r *http.Request) {
 
 	stats := make(map[string]interface{})
 
-	// Total notifications
-	var total int
-	db.QueryRow("SELECT COUNT(*) FROM notifications").Scan(&total)
-	stats["total"] = total
+	if isAdmin(r) {
+		// Admin: global stats
+		var total int
+		db.QueryRow("SELECT COUNT(*) FROM notifications").Scan(&total)
+		stats["total"] = total
 
-	// Notifications by device
-	rows, err := db.Query(`
-		SELECT device_key, COUNT(*) as count
-		FROM notifications
-		GROUP BY device_key
-		ORDER BY count DESC
-	`)
-	if err == nil {
-		defer rows.Close()
-		devices := make([]map[string]interface{}, 0)
-		for rows.Next() {
-			var deviceKey string
-			var count int
-			rows.Scan(&deviceKey, &count)
-			devices = append(devices, map[string]interface{}{
-				"device_key": deviceKey,
-				"count":      count,
-			})
+		rows, err := db.Query(`
+			SELECT device_key, COUNT(*) as count
+			FROM notifications
+			GROUP BY device_key
+			ORDER BY count DESC
+		`)
+		if err == nil {
+			defer rows.Close()
+			devices := make([]map[string]interface{}, 0)
+			for rows.Next() {
+				var deviceKey string
+				var count int
+				rows.Scan(&deviceKey, &count)
+				devices = append(devices, map[string]interface{}{
+					"device_key": deviceKey,
+					"count":      count,
+				})
+			}
+			stats["by_device"] = devices
 		}
-		stats["by_device"] = devices
-	}
 
-	// Recent 24 hours
-	var recent24h int
-	db.QueryRow("SELECT COUNT(*) FROM notifications WHERE created_at >= datetime('now', '-1 day')").Scan(&recent24h)
-	stats["recent_24h"] = recent24h
+		var recent24h int
+		db.QueryRow("SELECT COUNT(*) FROM notifications WHERE created_at >= datetime('now', '-1 day')").Scan(&recent24h)
+		stats["recent_24h"] = recent24h
+	} else {
+		// Non-admin: only their devices
+		userID := contextUserID(r)
+		var total int
+		db.QueryRow(`
+			SELECT COUNT(*) FROM notifications
+			WHERE device_key IN (SELECT device_key FROM device_users WHERE user_id = ?)
+		`, userID).Scan(&total)
+		stats["total"] = total
+
+		rows, err := db.Query(`
+			SELECT n.device_key, COUNT(*) as count
+			FROM notifications n
+			WHERE n.device_key IN (SELECT device_key FROM device_users WHERE user_id = ?)
+			GROUP BY n.device_key
+			ORDER BY count DESC
+		`, userID)
+		if err == nil {
+			defer rows.Close()
+			devices := make([]map[string]interface{}, 0)
+			for rows.Next() {
+				var deviceKey string
+				var count int
+				rows.Scan(&deviceKey, &count)
+				devices = append(devices, map[string]interface{}{
+					"device_key": deviceKey,
+					"count":      count,
+				})
+			}
+			stats["by_device"] = devices
+		}
+
+		var recent24h int
+		db.QueryRow(`
+			SELECT COUNT(*) FROM notifications
+			WHERE created_at >= datetime('now', '-1 day')
+			AND device_key IN (SELECT device_key FROM device_users WHERE user_id = ?)
+		`, userID).Scan(&recent24h)
+		stats["recent_24h"] = recent24h
+	}
 
 	json.NewEncoder(w).Encode(stats)
 }
@@ -821,11 +1007,25 @@ func infoHandler(w http.ResponseWriter, r *http.Request) {
 func getDevicesHandler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 
-	rows, err := db.Query(`
-		SELECT id, device_key, device_alias, device_token, bark_server_url, enable_forward, created_at, updated_at
-		FROM devices
-		ORDER BY created_at DESC
-	`)
+	var rows *sql.Rows
+	var err error
+
+	if isAdmin(r) {
+		rows, err = db.Query(`
+			SELECT id, device_key, device_alias, device_token, bark_server_url,
+				   enable_forward, created_at, updated_at
+			FROM devices ORDER BY created_at DESC
+		`)
+	} else {
+		rows, err = db.Query(`
+			SELECT d.id, d.device_key, d.device_alias, d.device_token, d.bark_server_url,
+				   d.enable_forward, d.created_at, d.updated_at
+			FROM devices d
+			WHERE d.device_key IN (SELECT device_key FROM device_users WHERE user_id = ?)
+			ORDER BY d.created_at DESC
+		`, contextUserID(r))
+	}
+
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -835,11 +1035,13 @@ func getDevicesHandler(w http.ResponseWriter, r *http.Request) {
 	devices := make([]Device, 0)
 	for rows.Next() {
 		var d Device
-		err := rows.Scan(&d.ID, &d.DeviceKey, &d.DeviceAlias, &d.DeviceToken, &d.BarkServerURL, &d.EnableForward, &d.CreatedAt, &d.UpdatedAt)
+		err := rows.Scan(&d.ID, &d.DeviceKey, &d.DeviceAlias, &d.DeviceToken,
+			&d.BarkServerURL, &d.EnableForward, &d.CreatedAt, &d.UpdatedAt)
 		if err != nil {
 			log.Printf("Error scanning device row: %v", err)
 			continue
 		}
+		d.Users = getDeviceUsers(d.DeviceKey)
 		devices = append(devices, d)
 	}
 
@@ -856,18 +1058,15 @@ func createDeviceHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Validate required fields
 	if device.DeviceKey == "" || device.DeviceAlias == "" {
 		http.Error(w, "device_key and device_alias are required", http.StatusBadRequest)
 		return
 	}
 
-	// Insert device
 	result, err := db.Exec(`
 		INSERT INTO devices (device_key, device_alias, device_token, bark_server_url, enable_forward)
 		VALUES (?, ?, ?, ?, ?)
 	`, device.DeviceKey, device.DeviceAlias, device.DeviceToken, device.BarkServerURL, device.EnableForward)
-
 	if err != nil {
 		log.Printf("Error creating device: %v", err)
 		http.Error(w, "Failed to create device: "+err.Error(), http.StatusInternalServerError)
@@ -877,6 +1076,21 @@ func createDeviceHandler(w http.ResponseWriter, r *http.Request) {
 	id, _ := result.LastInsertId()
 	device.ID = id
 
+	// Determine which users to assign
+	userIDs := device.UserIDs
+	if !isAdmin(r) {
+		// Non-admin always owns their own device
+		userIDs = []int64{contextUserID(r)}
+	} else if len(userIDs) == 0 {
+		// Admin with no user_ids specified: assign to self
+		userIDs = []int64{contextUserID(r)}
+	}
+
+	for _, uid := range userIDs {
+		db.Exec("INSERT OR IGNORE INTO device_users (device_key, user_id) VALUES (?, ?)", device.DeviceKey, uid)
+	}
+
+	device.Users = getDeviceUsers(device.DeviceKey)
 	json.NewEncoder(w).Encode(device)
 }
 
@@ -887,38 +1101,55 @@ func updateDeviceHandler(w http.ResponseWriter, r *http.Request) {
 	vars := mux.Vars(r)
 	deviceKey := vars["device_key"]
 
+	// Non-admin: verify device is accessible to current user
+	if !isAdmin(r) {
+		var count int
+		err := db.QueryRow("SELECT COUNT(*) FROM device_users WHERE device_key = ? AND user_id = ?",
+			deviceKey, contextUserID(r)).Scan(&count)
+		if err != nil || count == 0 {
+			http.Error(w, "Access denied", http.StatusForbidden)
+			return
+		}
+	}
+
 	var device Device
 	if err := json.NewDecoder(r.Body).Decode(&device); err != nil {
 		http.Error(w, "Invalid request body", http.StatusBadRequest)
 		return
 	}
 
-	// Validate required fields
 	if device.DeviceAlias == "" {
 		http.Error(w, "device_alias is required", http.StatusBadRequest)
 		return
 	}
 
-	// Update device
 	_, err := db.Exec(`
 		UPDATE devices
 		SET device_alias = ?, device_token = ?, bark_server_url = ?, enable_forward = ?, updated_at = CURRENT_TIMESTAMP
 		WHERE device_key = ?
 	`, device.DeviceAlias, device.DeviceToken, device.BarkServerURL, device.EnableForward, deviceKey)
-
 	if err != nil {
 		log.Printf("Error updating device: %v", err)
 		http.Error(w, "Failed to update device: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
 
-	// Get updated device
+	// Admin can update device user assignments
+	if isAdmin(r) && device.UserIDs != nil {
+		db.Exec("DELETE FROM device_users WHERE device_key = ?", deviceKey)
+		for _, uid := range device.UserIDs {
+			db.Exec("INSERT OR IGNORE INTO device_users (device_key, user_id) VALUES (?, ?)", deviceKey, uid)
+		}
+	}
+
 	updatedDevice, err := getDeviceConfig(deviceKey)
 	if err != nil {
 		http.Error(w, "Failed to get updated device", http.StatusInternalServerError)
 		return
 	}
-
+	if updatedDevice != nil {
+		updatedDevice.Users = getDeviceUsers(deviceKey)
+	}
 	json.NewEncoder(w).Encode(updatedDevice)
 }
 
@@ -928,6 +1159,20 @@ func deleteDeviceHandler(w http.ResponseWriter, r *http.Request) {
 
 	vars := mux.Vars(r)
 	deviceKey := vars["device_key"]
+
+	// Non-admin: verify device is accessible to current user
+	if !isAdmin(r) {
+		var count int
+		err := db.QueryRow("SELECT COUNT(*) FROM device_users WHERE device_key = ? AND user_id = ?",
+			deviceKey, contextUserID(r)).Scan(&count)
+		if err != nil || count == 0 {
+			http.Error(w, "Access denied", http.StatusForbidden)
+			return
+		}
+	}
+
+	// Clean up device_users before deleting device
+	db.Exec("DELETE FROM device_users WHERE device_key = ?", deviceKey)
 
 	_, err := db.Exec("DELETE FROM devices WHERE device_key = ?", deviceKey)
 	if err != nil {
@@ -939,6 +1184,53 @@ func deleteDeviceHandler(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(map[string]string{"message": "Device deleted successfully"})
 }
 
+// Test forward handler
+func testForwardHandler(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+
+	vars := mux.Vars(r)
+	deviceKey := vars["device_key"]
+
+	// Non-admin: verify device is accessible to current user
+	if !isAdmin(r) {
+		var count int
+		err := db.QueryRow("SELECT COUNT(*) FROM device_users WHERE device_key = ? AND user_id = ?",
+			deviceKey, contextUserID(r)).Scan(&count)
+		if err != nil || count == 0 {
+			http.Error(w, "Access denied", http.StatusForbidden)
+			return
+		}
+	}
+
+	device, err := getDeviceConfig(deviceKey)
+	if err != nil {
+		http.Error(w, "Failed to get device: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+	if device == nil {
+		http.Error(w, "Device not found", http.StatusNotFound)
+		return
+	}
+
+	if !device.EnableForward || device.DeviceToken == "" || device.BarkServerURL == "" {
+		http.Error(w, "Device forwarding is not properly configured (check enable_forward, device_token, bark_server_url)", http.StatusBadRequest)
+		return
+	}
+
+	testReq := PushRequest{
+		DeviceKey: device.DeviceToken,
+		Title:     "WebBark 转发测试",
+		Body:      "转发配置正常，此消息来自 WebBark",
+	}
+
+	if err := forwardToBark(device, testReq); err != nil {
+		json.NewEncoder(w).Encode(map[string]string{"status": "error", "message": err.Error()})
+		return
+	}
+
+	json.NewEncoder(w).Encode(map[string]string{"status": "ok", "message": "测试通知已发送"})
+}
+
 // Delete notification handler
 func deleteNotificationHandler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
@@ -946,7 +1238,19 @@ func deleteNotificationHandler(w http.ResponseWriter, r *http.Request) {
 	vars := mux.Vars(r)
 	id := vars["id"]
 
-	result, err := db.Exec("DELETE FROM notifications WHERE id = ?", id)
+	var result sql.Result
+	var err error
+
+	if isAdmin(r) {
+		result, err = db.Exec("DELETE FROM notifications WHERE id = ?", id)
+	} else {
+		// Non-admin: only delete notifications for their own devices
+		result, err = db.Exec(`
+			DELETE FROM notifications WHERE id = ? AND device_key IN (
+				SELECT device_key FROM device_users WHERE user_id = ?
+			)`, id, contextUserID(r))
+	}
+
 	if err != nil {
 		log.Printf("Error deleting notification: %v", err)
 		http.Error(w, "Failed to delete notification", http.StatusInternalServerError)
@@ -971,10 +1275,25 @@ func deleteAllNotificationsHandler(w http.ResponseWriter, r *http.Request) {
 	var result sql.Result
 	var err error
 
-	if deviceKey != "" {
-		result, err = db.Exec("DELETE FROM notifications WHERE device_key = ?", deviceKey)
+	if isAdmin(r) {
+		if deviceKey != "" {
+			result, err = db.Exec("DELETE FROM notifications WHERE device_key = ?", deviceKey)
+		} else {
+			result, err = db.Exec("DELETE FROM notifications")
+		}
 	} else {
-		result, err = db.Exec("DELETE FROM notifications")
+		// Non-admin: only delete for their own devices
+		if deviceKey != "" {
+			result, err = db.Exec(`
+				DELETE FROM notifications WHERE device_key = ? AND device_key IN (
+					SELECT device_key FROM device_users WHERE user_id = ?
+				)`, deviceKey, contextUserID(r))
+		} else {
+			result, err = db.Exec(`
+				DELETE FROM notifications WHERE device_key IN (
+					SELECT device_key FROM device_users WHERE user_id = ?
+				)`, contextUserID(r))
+		}
 	}
 
 	if err != nil {
@@ -1026,7 +1345,7 @@ func loginHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Generate token
-	token, err := generateToken(user.Username)
+	token, err := generateToken(user)
 	if err != nil {
 		log.Printf("Error generating token: %v", err)
 		http.Error(w, "Failed to generate token", http.StatusInternalServerError)
@@ -1037,6 +1356,7 @@ func loginHandler(w http.ResponseWriter, r *http.Request) {
 	response := LoginResponse{
 		Token:    token,
 		Username: user.Username,
+		Role:     user.Role,
 	}
 	json.NewEncoder(w).Encode(response)
 }
@@ -1060,6 +1380,7 @@ func verifyHandler(w http.ResponseWriter, r *http.Request) {
 
 	json.NewEncoder(w).Encode(map[string]interface{}{
 		"username":   user.Username,
+		"role":       user.Role,
 		"created_at": user.CreatedAt,
 	})
 }
@@ -1190,8 +1511,16 @@ func changeUsernameHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Re-fetch user to get full struct for token generation
+	updatedUser, err := getUserByUsername(req.NewUsername)
+	if err != nil || updatedUser == nil {
+		log.Printf("Error fetching updated user: %v", err)
+		http.Error(w, "Failed to fetch updated user", http.StatusInternalServerError)
+		return
+	}
+
 	// Generate new token with new username
-	token, err := generateToken(req.NewUsername)
+	token, err := generateToken(updatedUser)
 	if err != nil {
 		log.Printf("Error generating token: %v", err)
 		http.Error(w, "Failed to generate token", http.StatusInternalServerError)
@@ -1203,6 +1532,213 @@ func changeUsernameHandler(w http.ResponseWriter, r *http.Request) {
 		"token":    token,
 		"username": req.NewUsername,
 	})
+}
+
+// Admin: list all users
+func adminListUsersHandler(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+
+	rows, err := db.Query(`
+		SELECT u.id, u.username, u.role, u.created_at, u.updated_at,
+		       COUNT(du.device_key) as device_count
+		FROM users u
+		LEFT JOIN device_users du ON du.user_id = u.id
+		GROUP BY u.id
+		ORDER BY u.id
+	`)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	defer rows.Close()
+
+	type UserWithCount struct {
+		User
+		DeviceCount int `json:"device_count"`
+	}
+
+	users := make([]UserWithCount, 0)
+	for rows.Next() {
+		var u UserWithCount
+		if err := rows.Scan(&u.ID, &u.Username, &u.Role, &u.CreatedAt, &u.UpdatedAt, &u.DeviceCount); err != nil {
+			log.Printf("Error scanning user row: %v", err)
+			continue
+		}
+		users = append(users, u)
+	}
+
+	json.NewEncoder(w).Encode(users)
+}
+
+// Admin: create a new user
+func adminCreateUserHandler(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+
+	var req CreateUserRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "Invalid request body", http.StatusBadRequest)
+		return
+	}
+
+	if req.Username == "" || req.Password == "" {
+		http.Error(w, "Username and password are required", http.StatusBadRequest)
+		return
+	}
+
+	// Default role to 'user' if not specified
+	if req.Role == "" {
+		req.Role = "user"
+	}
+	if req.Role != "admin" && req.Role != "user" {
+		http.Error(w, "Role must be 'admin' or 'user'", http.StatusBadRequest)
+		return
+	}
+
+	// Check username availability
+	existing, err := getUserByUsername(req.Username)
+	if err != nil {
+		http.Error(w, "Internal server error", http.StatusInternalServerError)
+		return
+	}
+	if existing != nil {
+		http.Error(w, "Username already exists", http.StatusConflict)
+		return
+	}
+
+	passwordHash, err := hashPassword(req.Password)
+	if err != nil {
+		http.Error(w, "Failed to hash password", http.StatusInternalServerError)
+		return
+	}
+
+	result, err := db.Exec(`
+		INSERT INTO users (username, password_hash, role) VALUES (?, ?, ?)
+	`, req.Username, passwordHash, req.Role)
+	if err != nil {
+		log.Printf("Error creating user: %v", err)
+		http.Error(w, "Failed to create user: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+
+	id, _ := result.LastInsertId()
+	user := User{ID: id, Username: req.Username, Role: req.Role}
+	json.NewEncoder(w).Encode(user)
+}
+
+// Admin: update a user (change role and/or reset password)
+func adminUpdateUserHandler(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+
+	vars := mux.Vars(r)
+	idStr := vars["id"]
+
+	var targetID int64
+	fmt.Sscanf(idStr, "%d", &targetID)
+
+	var req UpdateUserRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "Invalid request body", http.StatusBadRequest)
+		return
+	}
+
+	// Prevent admin from changing their own role
+	if targetID == contextUserID(r) && req.Role != "" {
+		http.Error(w, "Cannot change your own role", http.StatusBadRequest)
+		return
+	}
+
+	if req.Role != "" && req.Role != "admin" && req.Role != "user" {
+		http.Error(w, "Role must be 'admin' or 'user'", http.StatusBadRequest)
+		return
+	}
+
+	if req.Role != "" && req.NewPassword != "" {
+		passwordHash, err := hashPassword(req.NewPassword)
+		if err != nil {
+			http.Error(w, "Failed to hash password", http.StatusInternalServerError)
+			return
+		}
+		_, err = db.Exec(`
+			UPDATE users SET role = ?, password_hash = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?
+		`, req.Role, passwordHash, targetID)
+		if err != nil {
+			http.Error(w, "Failed to update user: "+err.Error(), http.StatusInternalServerError)
+			return
+		}
+	} else if req.Role != "" {
+		_, err := db.Exec(`
+			UPDATE users SET role = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?
+		`, req.Role, targetID)
+		if err != nil {
+			http.Error(w, "Failed to update user: "+err.Error(), http.StatusInternalServerError)
+			return
+		}
+	} else if req.NewPassword != "" {
+		passwordHash, err := hashPassword(req.NewPassword)
+		if err != nil {
+			http.Error(w, "Failed to hash password", http.StatusInternalServerError)
+			return
+		}
+		_, err = db.Exec(`
+			UPDATE users SET password_hash = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?
+		`, passwordHash, targetID)
+		if err != nil {
+			http.Error(w, "Failed to update user: "+err.Error(), http.StatusInternalServerError)
+			return
+		}
+	}
+
+	json.NewEncoder(w).Encode(map[string]string{"message": "User updated successfully"})
+}
+
+// Admin: delete a user
+func adminDeleteUserHandler(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+
+	vars := mux.Vars(r)
+	idStr := vars["id"]
+
+	var targetID int64
+	fmt.Sscanf(idStr, "%d", &targetID)
+
+	// Can't delete self
+	if targetID == contextUserID(r) {
+		http.Error(w, "Cannot delete your own account", http.StatusBadRequest)
+		return
+	}
+
+	// Check at least 1 admin remains
+	var targetRole string
+	err := db.QueryRow("SELECT role FROM users WHERE id = ?", targetID).Scan(&targetRole)
+	if err == sql.ErrNoRows {
+		http.Error(w, "User not found", http.StatusNotFound)
+		return
+	}
+	if err != nil {
+		http.Error(w, "Internal server error", http.StatusInternalServerError)
+		return
+	}
+
+	if targetRole == "admin" {
+		var adminCount int
+		db.QueryRow("SELECT COUNT(*) FROM users WHERE role = 'admin'").Scan(&adminCount)
+		if adminCount <= 1 {
+			http.Error(w, "Cannot delete the last admin user", http.StatusBadRequest)
+			return
+		}
+	}
+
+	// Remove user from all device_users entries (don't delete devices)
+	db.Exec("DELETE FROM device_users WHERE user_id = ?", targetID)
+
+	_, err = db.Exec("DELETE FROM users WHERE id = ?", targetID)
+	if err != nil {
+		log.Printf("Error deleting user: %v", err)
+		http.Error(w, "Failed to delete user: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+
+	json.NewEncoder(w).Encode(map[string]string{"message": "User deleted successfully"})
 }
 
 func main() {
@@ -1251,6 +1787,17 @@ func main() {
 	protectedAPI.HandleFunc("/devices", createDeviceHandler).Methods("POST")
 	protectedAPI.HandleFunc("/devices/{device_key}", updateDeviceHandler).Methods("PUT")
 	protectedAPI.HandleFunc("/devices/{device_key}", deleteDeviceHandler).Methods("DELETE")
+	protectedAPI.HandleFunc("/devices/{device_key}/test", testForwardHandler).Methods("POST")
+
+	// Admin-only routes
+	adminAPI := r.PathPrefix("/api/admin").Subrouter()
+	adminAPI.Use(ipWhitelistMiddleware)
+	adminAPI.Use(authMiddleware)
+	adminAPI.Use(adminMiddleware)
+	adminAPI.HandleFunc("/users", adminListUsersHandler).Methods("GET")
+	adminAPI.HandleFunc("/users", adminCreateUserHandler).Methods("POST")
+	adminAPI.HandleFunc("/users/{id}", adminUpdateUserHandler).Methods("PUT")
+	adminAPI.HandleFunc("/users/{id}", adminDeleteUserHandler).Methods("DELETE")
 
 	// Serve static files with IP restriction
 	// Use embedded files

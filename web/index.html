@@ -80,6 +80,9 @@
                     <a href="/devices.html" class="px-3 py-1.5 text-sm text-gray-700 hover:text-gray-900 border border-gray-300 rounded hover:bg-gray-50 transition-colors">
                         设备管理
                     </a>
+                    <a id="usersLink" href="/users.html" class="hidden px-3 py-1.5 text-sm text-gray-700 hover:text-gray-900 border border-gray-300 rounded hover:bg-gray-50 transition-colors">
+                        用户管理
+                    </a>
                     <a href="/settings.html" class="px-3 py-1.5 text-sm text-gray-700 hover:text-gray-900 border border-gray-300 rounded hover:bg-gray-50 transition-colors">
                         设置
                     </a>
@@ -222,7 +225,12 @@
         function logout() {
             localStorage.removeItem('webbark_token');
             localStorage.removeItem('webbark_username');
+            localStorage.removeItem('webbark_role');
             window.location.href = '/login.html';
+        }
+
+        function isAdmin() {
+            return localStorage.getItem('webbark_role') === 'admin';
         }
 
         // Custom confirm dialog
@@ -630,6 +638,10 @@
 
         // Check auth and initial load
         if (checkAuth()) {
+            // Show user management link for admins
+            if (isAdmin()) {
+                document.getElementById('usersLink').classList.remove('hidden');
+            }
             loadNotifications();
             loadStats();
         }
